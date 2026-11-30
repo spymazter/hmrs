@@ -117,7 +117,7 @@ If the device is unreachable in `live` mode, the Devices page shows the connecti
 
 ## Advanced Time & Attendance reporting engine
 
-Open **ATTENDANCE → Advanced reports** in the sidebar, directly below **Reports** (requires `report.view`; exports require `report.export`). The page loads all 14 reports from the same filtered, recomputed attendance records used by the rest of the app:
+Open **ATTENDANCE → Advanced reports** in the sidebar, directly below **Reports** (requires `report.view`; exports require `report.export`). The page loads all 19 reports from the same filtered, recomputed attendance records used by the rest of the app:
 
 | Category | Reports |
 |---|---|
@@ -125,6 +125,7 @@ Open **ATTENDANCE → Advanced reports** in the sidebar, directly below **Report
 | Monthly & payroll | `monthly_payroll_summary`, `muster_roll`, `ot_compoff` |
 | Exception & compliance | `late_early`, `missed_single`, `continuous_absence`, `shift_deviation` |
 | Audit & raw logs | `raw_punch_log`, `regularization_audit`, `leave_od_balance` |
+| Attendance advanced reports | `att_late_punch`, `att_late_arrivals`, `att_early_departure`, `att_missed_punches`, `att_lunch_break` |
 
 - **Filters** — from/to date (max 366 days), employee code, department, location, designation and shift. Every picker is searchable; muster-roll output includes every employee in scope, including employees with no punches.
 - **Statistics** — row counts, final-status distribution and net-hours trend charts are rendered above the table.
@@ -152,7 +153,7 @@ Open **ATTENDANCE → Advanced reports** in the sidebar, directly below **Report
 
   `--location`, `--designation`, `--shift` and `--format table|xlsx|csv|json|pdf` are also supported. `--output` writes bytes to a file; without it, formatted output goes to stdout.
 
-- **Tests** — `docker compose run --rm hrms python -m pytest -q` runs the engine, report-builder, overlay, export-formatter, identity-rule, document-visibility, self-service KYC and export suite (38 tests).
+- **Tests** — `docker compose run --rm hrms python -m pytest -q` runs the engine, report-builder, overlay, export-formatter, identity-rule, document-visibility, self-service KYC and export suite (130 tests).
 
 ## Architecture
 

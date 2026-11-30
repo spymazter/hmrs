@@ -1,7 +1,7 @@
 import pytest
 from fastapi import HTTPException
 
-from app.auth import effective_permissions
+from app.auth import effective_permissions, user_to_dict
 from app.models import Employee, Role, RoleGroup, User
 from app.permissions import ALL_CODES
 from app.routers import employee_documents as documents_router
@@ -160,5 +160,25 @@ def test_admin_can_upload_and_delete_all_documents(monkeypatch, tmp_path):
         assert documents.is_hr(admin)
         documents_router.delete_document(document.id, db, admin)
         assert db.get(documents.EmployeeDocument, document.id) is None
+    finally:
+        db.close()
+
+
+def test_document_hr_flag_is_not_inherited_from_role_groups():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        hr_role = _role(db, "HR Manager", ["document.view", "document.manage", "document.hr"])
+        manager_role = _role(db, "Manager", ["document.view"])
+        group = RoleGroup(name="Management", roles=[hr_role, manager_role])
+        db.add(group)
+        db.flush()
+
+        manager = _user(db, "manager-doc-flag", manager_role, groups=[group])
+        direct_hr = _user(db, "direct-hr-flag", hr_role)
+
+        assert "document.hr" in effective_permissions(manager)
+        assert user_to_dict(manager)["is_hr"] is False
+        assert user_to_dict(direct_hr)["is_hr"] is True
     finally:
         db.close()

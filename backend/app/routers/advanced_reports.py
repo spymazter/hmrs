@@ -9,7 +9,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require
@@ -300,8 +300,8 @@ def create_on_duty(
 
 
 class CompOffAccrueIn(BaseModel):
-    start_date: str
-    end_date: str
+    start_date: str = Field(validation_alias=AliasChoices("start_date", "from_date"))
+    end_date: str = Field(validation_alias=AliasChoices("end_date", "to_date"))
     force: bool = False
 
 

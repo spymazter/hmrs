@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Download, Plus, RefreshCw, ShieldCheck, Upload, X } from 'lucide-react'
+import { Check, ChevronDown, Download, Plus, RefreshCw, ShieldCheck, Upload, X } from 'lucide-react'
 import api, { errorMessage } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { Badge, Card, DataTable, Field, Modal, Notice, PageHead, SearchableSelect, todayStr } from '../components/ui'
@@ -28,10 +28,11 @@ export default function Leaves() {
   const [rhListFile, setRhListFile] = useState(null)
   const [ghListFile, setGhListFile] = useState(null)
   const [refreshingReports, setRefreshingReports] = useState(false)
+  const [holidayListsOpen, setHolidayListsOpen] = useState(false)
   const [form, setForm] = useState({ employee_id: user?.employee_id || '', leave_type_id: '', from_date: todayStr(), to_date: todayStr(), reason: '', is_full_day: true, restricted_holiday_id: '' })
   const [quotaForm, setQuotaForm] = useState({ employee_id: '', leave_type_id: '', days: '' })
   const [rhForm, setRhForm] = useState({ holiday_date: '', name: '', reason: '' })
-  const [accrual, setAccrual] = useState({ from_date: `${currentYear}-01-01`, to_date: todayStr() })
+  const [accrual, setAccrual] = useState({ start_date: `${currentYear}-01-01`, end_date: todayStr() })
 
   const load = () => {
     api.get('/leaves/requests').then((r) => setRows(r.data)).catch((e) => setError(errorMessage(e)))
@@ -202,8 +203,8 @@ export default function Leaves() {
         <Card title="Compensatory off" subtitle="1 day for every 9 extra hours worked"
           actions={<Badge status="info">{compBalance ? `${compBalance.earned_days} days earned` : 'No auto accrual yet'}</Badge>}>
           <div className="form-grid" style={{ marginBottom: 12 }}>
-            <Field label="From"><input type="date" value={accrual.from_date} onChange={(e) => setAccrual({ ...accrual, from_date: e.target.value })} /></Field>
-            <Field label="To"><input type="date" value={accrual.to_date} onChange={(e) => setAccrual({ ...accrual, to_date: e.target.value })} /></Field>
+            <Field label="From"><input type="date" value={accrual.start_date} onChange={(e) => setAccrual({ ...accrual, start_date: e.target.value })} /></Field>
+            <Field label="To"><input type="date" value={accrual.end_date} onChange={(e) => setAccrual({ ...accrual, end_date: e.target.value })} /></Field>
             <div style={{ gridColumn: '1 / -1' }}>
               <button className="btn btn-primary" disabled={!isHR} onClick={accrue}><ShieldCheck size={15} /> Accrue from attendance</button>
             </div>
@@ -241,8 +242,19 @@ export default function Leaves() {
             ]} />
           </Card>
 
-          <Card title="Yearly holiday lists" subtitle={`Upload the ${year} lists once a year; RH (restricted) is optional, GH (gazetted) is compulsory.`} style={{ marginTop: 16 }}>
-            <div className="form-grid">
+          <Card
+            title="Yearly holiday lists"
+            subtitle={`Upload the ${year} lists once a year; RH (restricted) is optional, GH (gazetted) is compulsory.`}
+            actions={
+              <button className="btn btn-outline btn-sm" onClick={() => setHolidayListsOpen((open) => !open)}>
+                <ChevronDown size={14} style={{ transform: holidayListsOpen ? 'rotate(180deg)' : 'none' }} />
+                {holidayListsOpen ? 'Hide lists' : 'Show lists'}
+              </button>
+            }
+          >
+            {holidayListsOpen && (
+              <>
+                <div className="form-grid">
               <Field label="List year"><input type="number" min="2000" max="2100" value={year} onChange={(e) => setYear(Number(e.target.value) || currentYear)} /></Field>
               <Field label="RH date"><input type="date" value={rhForm.holiday_date} onChange={(e) => setRhForm({ ...rhForm, holiday_date: e.target.value })} /></Field>
               <Field label="RH name"><input value={rhForm.name} onChange={(e) => setRhForm({ ...rhForm, name: e.target.value })} placeholder="e.g. Diwali RH" /></Field>
@@ -287,14 +299,16 @@ export default function Leaves() {
                   Upload refreshes attendance and report rows on those dates automatically; use <strong>Refresh reports</strong> to repeat it.
                 </p>
               </Field>
-            </div>
-            <DataTable rows={holidayList} emptyText="No holidays uploaded for this year" columns={[
-              { label: 'Type', render: (r) => <Badge status={r.type === 'RH' ? 'pending' : 'holiday'}>{r.type === 'RH' ? 'RH (restricted)' : 'GH (gazetted)'}</Badge> },
-              { label: 'Date', render: (r) => <span className="strong">{r.holiday_date}</span> },
-              { label: 'Name', render: (r) => r.name },
-              { label: 'Year', render: (r) => r.year },
-              { label: 'Reason', render: (r) => r.reason || '—' },
-            ]} />
+                </div>
+                <DataTable rows={holidayList} emptyText="No holidays uploaded for this year" columns={[
+                  { label: 'Type', render: (r) => <Badge status={r.type === 'RH' ? 'pending' : 'holiday'}>{r.type === 'RH' ? 'RH (restricted)' : 'GH (gazetted)'}</Badge> },
+                  { label: 'Date', render: (r) => <span className="strong">{r.holiday_date}</span> },
+                  { label: 'Name', render: (r) => r.name },
+                  { label: 'Year', render: (r) => r.year },
+                  { label: 'Reason', render: (r) => r.reason || '—' },
+                ]} />
+              </>
+            )}
           </Card>
         </>
       )}

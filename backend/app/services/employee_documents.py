@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from app.auth import is_hr
 from app.config import settings
 from app.models import Employee, EmployeeDocument, User
 
@@ -41,20 +42,6 @@ def _direct_permissions(user: User) -> set[str]:
     for role in user.roles or []:
         codes.update(role.permissions or [])
     return codes
-
-
-def is_hr(user: User) -> bool:
-    """HR/admin must be a direct role, not inherited through a role group.
-
-    The demo Management group includes the HR Manager role; inheriting it must
-    not expose HR-only documents to managers or payroll officers.
-    """
-    names = {role.name.strip().casefold() for role in (user.roles or [])}
-    return (
-        bool(names & {"hr manager", "admin"})
-        or "document.hr" in _direct_permissions(user)
-        or (getattr(user, "username", "") or "").casefold() == "admin"
-    )
 
 
 def can_self_upload(user: User) -> bool:

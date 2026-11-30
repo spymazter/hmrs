@@ -110,6 +110,7 @@ class UserOut(ORMBase):
     groups: list[GroupOut] = []
     permissions: list[str] = []
     is_admin: bool = False
+    is_hr: bool = False
 
 
 # Organisation --------------------------------------------------------------

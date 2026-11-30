@@ -48,6 +48,24 @@ def is_admin(user: User) -> bool:
     return can(user, "access.manage") or any(r.name.lower() == "admin" for r in user.roles)
 
 
+def is_hr(user: User) -> bool:
+    """HR/admin access to confidential documents.
+
+    Deliberately based on direct roles/permissions only: a role group that
+    happens to include the HR Manager role must not expose HR-only files to
+    managers or payroll officers.
+    """
+    names = {role.name.strip().casefold() for role in (user.roles or [])}
+    direct_codes: set[str] = set()
+    for role in user.roles or []:
+        direct_codes.update(role.permissions or [])
+    return (
+        bool(names & {"hr manager", "admin"})
+        or "document.hr" in direct_codes
+        or (getattr(user, "username", "") or "").casefold() == "admin"
+    )
+
+
 def scoped_employee_id(user: User) -> int | None:
     """Non-HR users only ever see their own employee data."""
     if user.employee_id and not can(user, "employee.view"):
@@ -113,4 +131,5 @@ def user_to_dict(user: User) -> dict:
         "groups": [{"id": g.id, "name": g.name} for g in user.groups],
         "permissions": sorted(effective_permissions(user)),
         "is_admin": is_admin(user),
+        "is_hr": is_hr(user),
     }

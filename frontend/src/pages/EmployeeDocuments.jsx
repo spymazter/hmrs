@@ -47,8 +47,7 @@ function isPdf(row) {
 
 export default function EmployeeDocuments() {
   const { user, has } = useAuth()
-  const isHR = (user?.roles || []).some((role) =>
-    ['HR Manager', 'Admin'].includes(role?.name)) || user?.username === 'admin'
+  const isHR = Boolean(user?.is_hr)
   const canManage = isHR && has('document.manage')
   const canSelfUpload = !isHR && Boolean(user?.employee_id)
     && has('document.view') && has('self.portal')
