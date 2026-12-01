@@ -1,11 +1,11 @@
 import json
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from conftest import sample_db
 from openpyxl import load_workbook
 from io import BytesIO
 
-from app.models import Employee
+from app.models import Employee, PunchLog
 from app.services.advanced_reports import REPORT_MAP, build_report, report_metadata
 from app.services.attendance_engine import EngineFilters
 from app.services.report_formatters import (
@@ -114,6 +114,39 @@ def test_custom_monthly_summary_xlsx_matches_reference_layout():
 
         employees = {row["employee_code"] for row in payload["rows"]}
         assert sheet.max_row == len(payload["rows"]) + 1 + len(employees)
+    finally:
+        db.close()
+
+
+def test_custom_monthly_summary_excludes_demo_emp_accounts():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        demo = Employee(
+            employee_code="EMP999", first_name="Demo", last_name="User",
+            device_user_id="9999", status="active",
+            date_of_joining=date(2026, 1, 1),
+        )
+        db.add(demo)
+        db.flush()
+        db.add(PunchLog(
+            employee_id=demo.id, device_user_id="9999",
+            punch_time=datetime(2026, 10, 5, 9, 0), punch_type="in",
+            source="device", raw_code=0,
+        ))
+        db.add(PunchLog(
+            employee_id=demo.id, device_user_id="9999",
+            punch_time=datetime(2026, 10, 5, 18, 0), punch_type="out",
+            source="device", raw_code=1,
+        ))
+        db.commit()
+
+        payload = _payload(db, "custom_monthly_summary")
+        codes = {row["employee_code"] for row in payload["rows"]}
+        names = {row["employee_name"] for row in payload["rows"]}
+        assert 9999 not in codes
+        assert "EMP999" not in codes
+        assert "Demo User" not in names
     finally:
         db.close()
 

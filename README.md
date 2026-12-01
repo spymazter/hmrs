@@ -130,7 +130,7 @@ Open **ATTENDANCE → Advanced reports** in the sidebar, directly below **Report
 - **Filters** — from/to date (max 366 days), employee code, department, location, designation and shift. Every picker is searchable; muster-roll output includes every employee in scope, including employees with no punches.
 - **Statistics** — row counts, final-status distribution and net-hours trend charts are rendered above the table.
 - **Exports** — Excel (styled XLSX with headers, totals and summary), CSV (UTF-8 with BOM), JSON and PDF (paginated tables with summary) from the **Excel / CSV / JSON / PDF** buttons. Every report also includes a summary section in its API response.
-- **Custom Monthly Summary** — the vendor-style `Custom Monthly Summary report` lists one row per punch pair with **Employee Code** (device enrolment code), **Name, Department, LogDate, logTime, Out Date, Out Time**. Employees are grouped and sorted by name, unmatched punches show `-`, and the Excel export matches the supplied layout with grey headers, blank separators and `d-mmm-yy` / 12-hour time formats.
+- **Custom Monthly Summary** — the vendor-style `Custom Monthly Summary report` lists one row per punch pair with **Employee Code** (device enrolment code), **Name, Department, LogDate, logTime, Out Date, Out Time**. Employees are grouped and sorted by name, unmatched punches show `-`, seeded `EMP*` demo accounts are excluded, and the Excel export matches the supplied layout with grey headers, blank separators and `d-mmm-yy` / 12-hour time formats.
 - **Engine settings** — **Engine settings** opens the runtime calculation config (pairing mode, debounce, half/full-day hours, OT thresholds, multipliers, comp-off hours, sandwich rule, late penalties, authorized device serials). Saving persists to `app_settings` under `advanced_engine_config`; **Recalculate** rebuilds the selected date range with the current settings.
 - **Overlay data** — approved regularizations, on-duty requests and comp-offs feed the engine. They are available from `GET/POST /api/attendance/advanced/regularizations`, `/on-duty` and `/comp-offs`; creating one recomputes the affected employee/date.
 - **API aliases** — all advanced endpoints are mounted at both `/api/attendance/advanced/*` (the UI location) and `/api/reports/advanced/*`:
@@ -154,7 +154,7 @@ Open **ATTENDANCE → Advanced reports** in the sidebar, directly below **Report
 
   `--location`, `--designation`, `--shift` and `--format table|xlsx|csv|json|pdf` are also supported. `--output` writes bytes to a file; without it, formatted output goes to stdout.
 
-- **Tests** — `docker compose run --rm hrms python -m pytest -q` runs the engine, report-builder, overlay, export-formatter, identity-rule, document-visibility, self-service KYC and export suite (132 tests).
+- **Tests** — `docker compose run --rm hrms python -m pytest -q` runs the engine, report-builder, overlay, export-formatter, identity-rule, document-visibility, self-service KYC and export suite (133 tests).
 
 ## Architecture
 

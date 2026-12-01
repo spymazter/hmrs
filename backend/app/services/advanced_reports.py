@@ -325,7 +325,13 @@ def _custom_monthly_summary(ctx: ReportContext):
         employee.id: employee.device_user_id or employee.employee_code
         for employee in ctx.employees
     }
+    demo_codes = {
+        employee.id for employee in ctx.employees
+        if (employee.employee_code or "").upper().startswith("EMP")
+    }
     for calc in ctx.calculations:
+        if calc.employee_id in demo_codes or calc.employee_code.upper().startswith("EMP"):
+            continue
         punches = sorted(calc.raw_punches, key=lambda punch: punch.punch_time)
         if not punches:
             continue
@@ -892,7 +898,7 @@ REPORTS: list[ReportDefinition] = [
          ("log_time", "logTime"), ("out_date", "Out Date"), ("out_time", "Out Time")],
         _custom_monthly_summary,
         "One row per punch pair; unmatched punches show '-' in Out Date/Out Time. "
-        "Employees are grouped and sorted by name.",
+        "Employees are grouped and sorted by name; seeded EMP* demo accounts are omitted.",
         layout="monthly_punch_summary",
     ),
     ReportDefinition(
