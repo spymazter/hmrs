@@ -143,7 +143,84 @@ def _add_legend(worksheet, legend: dict) -> None:
         worksheet.cell(row=row, column=2, value=meaning)
 
 
+def _custom_monthly_xlsx(payload: dict) -> bytes:
+    """Write the supplied vendor-style monthly punch workbook.
+
+    The reference layout has one sheet, a grey header, repeated employee blocks
+    separated by a blank row, employee details only on the first row of each
+    block, dates in ``d-mmm-yy`` and 12-hour times.
+    """
+    columns = _columns(payload)
+    rows = payload.get("rows", [])
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Monthly Summary"
+
+    header_fill = PatternFill("solid", fgColor="C0C0C0")
+    thin = Side(style="thin", color="000000")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    sheet.append([label for _, label in columns])
+    for cell in sheet[1]:
+        cell.font = Font(name="Tahoma", size=10.25, bold=True)
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal="left", vertical="center")
+        cell.border = border
+    sheet.row_dimensions[1].height = 13.5
+    sheet.append([])
+
+    previous_code = None
+    for row in rows:
+        code = row.get("employee_code")
+        same_employee = code == previous_code
+        if previous_code is not None and not same_employee:
+            sheet.append([])
+        values = [
+            "" if same_employee else code,
+            "" if same_employee else row.get("employee_name"),
+            "" if same_employee else row.get("department"),
+            row.get("log_date"),
+            row.get("log_time"),
+            row.get("out_date"),
+            row.get("out_time"),
+        ]
+        sheet.append(values)
+        row_index = sheet.max_row
+        for cell in sheet[row_index]:
+            cell.font = Font(name="Tahoma", size=8.25)
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+
+        for column, key in ((4, "log_date"), (6, "out_date")):
+            value = row.get(key)
+            if value and value != "-":
+                try:
+                    cell = sheet.cell(row=row_index, column=column)
+                    cell.value = datetime.fromisoformat(str(value)).date()
+                    cell.number_format = "d-mmm-yy"
+                except ValueError:
+                    pass
+        for column, key in ((5, "log_time"), (7, "out_time")):
+            value = row.get(key)
+            if value and value != "-":
+                try:
+                    cell = sheet.cell(row=row_index, column=column)
+                    cell.value = datetime.strptime(str(value), "%I:%M %p").time()
+                    cell.number_format = "h:mm:ss AM/PM"
+                except ValueError:
+                    pass
+        previous_code = code
+
+    for index, width in enumerate((16.71, 19.71, 13.14, 13.29, 14.71, 14.0, 17.86), 1):
+        sheet.column_dimensions[get_column_letter(index)].width = width
+    sheet.page_setup.orientation = "portrait"
+
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
 def to_xlsx_bytes(payload: dict) -> bytes:
+    if payload.get("layout") == "monthly_punch_summary":
+        return _custom_monthly_xlsx(payload)
     columns = _columns(payload)
     rows = payload.get("rows", [])
     workbook = Workbook()

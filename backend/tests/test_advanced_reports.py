@@ -1,5 +1,5 @@
 import json
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
 from conftest import sample_db
 from openpyxl import load_workbook
@@ -20,9 +20,9 @@ def _payload(db, report_id):
     return build_report(db, report_id, START, END, EngineFilters())
 
 
-def test_all_nineteen_reports_are_registered():
-    assert len(REPORT_MAP) == 19
-    assert len(report_metadata()) == 19
+def test_all_twenty_reports_are_registered():
+    assert len(REPORT_MAP) == 20
+    assert len(report_metadata()) == 20
     advanced = [r for r in report_metadata() if r["category"] == "Attendance Advanced reports"]
     assert [r["name"] for r in advanced] == [
         "Late punch", "Late arrivals", "Early departure", "Missed Punches", "Lunch Break",
@@ -52,6 +52,68 @@ def test_monthly_payroll_summary_totals():
         assert ash["present_days"] >= 5
         assert ash["holiday_ot_hours"] > 0
         assert ash["final_payable_days"] > 0
+    finally:
+        db.close()
+
+
+def test_custom_monthly_summary_uses_vendor_columns_and_pairs():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        payload = _payload(db, "custom_monthly_summary")
+        assert [column["label"] for column in payload["columns"]] == [
+            "Employee Code", "Name", "Department", "LogDate",
+            "logTime", "Out Date", "Out Time",
+        ]
+        assert payload["layout"] == "monthly_punch_summary"
+
+        names = [row["employee_name"] for row in payload["rows"]]
+        assert names == sorted(names, key=str.casefold)
+
+        asha = [row for row in payload["rows"] if row["employee_name"] == "Asha Sample"]
+        assert asha[0]["employee_code"] == 101
+        assert asha[0]["log_date"] == "2026-10-05"
+        assert asha[0]["log_time"] == "09:00 AM"
+        assert asha[0]["out_date"] == "2026-10-05"
+        assert asha[0]["out_time"] == "06:00 PM"
+
+        oct_six = [row for row in asha if row["log_date"] == "2026-10-06"]
+        assert [(row["log_time"], row["out_time"]) for row in oct_six] == [
+            ("09:00 AM", "01:00 PM"), ("02:00 PM", "06:00 PM"),
+        ]
+
+        missing = [row for row in payload["rows"] if row["out_date"] == "-"]
+        assert missing
+        assert all(row["out_time"] == "-" for row in missing)
+        assert payload["summary"]["missing_out"] == len(missing)
+        assert payload["summary"]["employees"] >= 6
+    finally:
+        db.close()
+
+
+def test_custom_monthly_summary_xlsx_matches_reference_layout():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        payload = _payload(db, "custom_monthly_summary")
+        workbook = load_workbook(BytesIO(to_xlsx_bytes(payload)))
+        assert workbook.sheetnames == ["Monthly Summary"]
+
+        sheet = workbook["Monthly Summary"]
+        assert [cell.value for cell in sheet[1]] == [
+            "Employee Code", "Name", "Department", "LogDate",
+            "logTime", "Out Date", "Out Time",
+        ]
+        assert sheet["D3"].value.date() == date(2026, 10, 5)
+        assert sheet["D3"].number_format == "d-mmm-yy"
+        assert sheet["E3"].value == time(9, 0)
+        assert sheet["E3"].number_format == "h:mm:ss AM/PM"
+        assert sheet["A4"].value in (None, "")
+        assert sheet["A1"].font.name == "Tahoma"
+        assert sheet["A1"].font.bold is True
+
+        employees = {row["employee_code"] for row in payload["rows"]}
+        assert sheet.max_row == len(payload["rows"]) + 1 + len(employees)
     finally:
         db.close()
 

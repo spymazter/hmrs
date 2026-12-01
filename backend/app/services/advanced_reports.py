@@ -73,6 +73,7 @@ class ReportDefinition:
     builder: Callable[[ReportContext], tuple[list[dict], dict | None]]
     notes: str = ""
     legend: dict[str, str] | None = None
+    layout: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -130,6 +131,8 @@ def _scoped_employees(db: Session, filters: EngineFilters) -> list[Employee]:
 def _summarize(rows: list[dict], columns: COLUMNS) -> dict:
     totals: dict[str, float] = {}
     for key, _label in columns:
+        if key in ("employee_code", "device_user_id", "card_id"):
+            continue
         values = [row.get(key) for row in rows]
         if not values or any(isinstance(value, bool) for value in values):
             continue
@@ -305,6 +308,57 @@ def _monthly_summary(ctx: ReportContext):
         )
         rows.append(row)
     return rows, None
+
+
+def _custom_monthly_summary(ctx: ReportContext):
+    """Session-level monthly IN/OUT list matching the supplied vendor format.
+
+    The reference workbook groups rows by employee name, repeats the employee
+    details only on the first row of each block and leaves an unmatched punch
+    open (``-`` in the Out columns).  Raw punches are paired in sequence so a
+    lunch break or a missing OUT is visible exactly as recorded by the device.
+    """
+    records: list[tuple[str, str, datetime, dict]] = []
+    employee_ids: set[int] = set()
+    missing_out = 0
+    device_codes = {
+        employee.id: employee.device_user_id or employee.employee_code
+        for employee in ctx.employees
+    }
+    for calc in ctx.calculations:
+        punches = sorted(calc.raw_punches, key=lambda punch: punch.punch_time)
+        if not punches:
+            continue
+        employee_ids.add(calc.employee_id)
+        for index in range(0, len(punches), 2):
+            start = punches[index]
+            end = punches[index + 1] if index + 1 < len(punches) else None
+            if end is None:
+                missing_out += 1
+            code = device_codes.get(calc.employee_id, calc.employee_code)
+            if isinstance(code, str) and code.isdigit():
+                code = int(code)
+            row = {
+                "employee_code": code,
+                "employee_name": calc.employee_name,
+                "department": calc.department,
+                "log_date": start.punch_time.date().isoformat(),
+                "log_time": start.punch_time.strftime("%I:%M %p"),
+                "out_date": end.punch_time.date().isoformat() if end else "-",
+                "out_time": end.punch_time.strftime("%I:%M %p") if end else "-",
+            }
+            records.append((
+                calc.employee_name.casefold(), calc.employee_code,
+                start.punch_time, row,
+            ))
+    records.sort(key=lambda item: item[:3])
+    rows = [record[3] for record in records]
+    summary = {
+        "employees": len(employee_ids),
+        "sessions": len(rows),
+        "missing_out": missing_out,
+    }
+    return rows, summary
 
 
 def _muster_roll(ctx: ReportContext):
@@ -831,6 +885,17 @@ REPORTS: list[ReportDefinition] = [
         _monthly_summary,
     ),
     ReportDefinition(
+        "custom_monthly_summary", "Custom Monthly Summary report", "Monthly & payroll",
+        "Session-level monthly IN/OUT list in the custom Employee Code / LogDate / Out Date layout.",
+        [("employee_code", "Employee Code"), ("employee_name", "Name"),
+         ("department", "Department"), ("log_date", "LogDate"),
+         ("log_time", "logTime"), ("out_date", "Out Date"), ("out_time", "Out Time")],
+        _custom_monthly_summary,
+        "One row per punch pair; unmatched punches show '-' in Out Date/Out Time. "
+        "Employees are grouped and sorted by name.",
+        layout="monthly_punch_summary",
+    ),
+    ReportDefinition(
         "muster_roll", "Muster Roll", "Monthly & payroll",
         "Form-compliant matrix with a daily status code per calendar day.",
         [], _muster_roll, "First 31 days of the selected range are shown in the matrix.",
@@ -1045,6 +1110,7 @@ def build_report(
         "category": definition.category,
         "description": definition.description,
         "notes": definition.notes,
+        "layout": definition.layout,
         "period_label": f"{start.strftime('%d %b %Y')} – {end.strftime('%d %b %Y')}",
         "start": start.isoformat(),
         "end": end.isoformat(),
