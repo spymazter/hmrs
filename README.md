@@ -65,6 +65,8 @@ Source code: **https://github.com/spymazter/hmrs**. The local `docker compose up
 
 Change these passwords after first login using the profile menu → **Change password**.
 
+The `manager` login is data-scoped to its own employee record and direct reports in **Team attendance**, **Reports** (including **Advanced reports**) and **leave approvals**. Employee master, dashboard, payroll and HR documents keep their existing permission rules.
+
 ## Connecting the biometric device
 
 1. Edit `.env`:
@@ -154,7 +156,7 @@ Open **ATTENDANCE → Advanced reports** in the sidebar, directly below **Report
 
   `--location`, `--designation`, `--shift` and `--format table|xlsx|csv|json|pdf` are also supported. `--output` writes bytes to a file; without it, formatted output goes to stdout.
 
-- **Tests** — `docker compose run --rm hrms python -m pytest -q` runs the engine, report-builder, overlay, export-formatter, identity-rule, document-visibility, self-service KYC and export suite (133 tests).
+- **Tests** — `docker compose run --rm hrms python -m pytest -q` runs the engine, report-builder, overlay, export-formatter, identity-rule, document-visibility, self-service KYC, manager-scope and export suite (136 tests).
 
 ## Architecture
 

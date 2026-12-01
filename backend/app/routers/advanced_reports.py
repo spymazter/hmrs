@@ -12,11 +12,11 @@ from fastapi.responses import Response
 from pydantic import AliasChoices, BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user, require
+from app.auth import get_current_user, require, scoped_employee_ids
 from app.database import get_db
 from app.models import (
     CompOff, Department, Designation, Employee, Location,
-    OnDutyRequest, Regularization, Shift,
+    OnDutyRequest, Regularization, Shift, User,
 )
 from app.services.advanced_reports import REPORT_MAP, build_report, report_metadata
 from app.services.attendance import recompute_records
@@ -87,8 +87,10 @@ def _filters(
     designation_id: list[int] | None,
     shift_id: list[int] | None,
     employee_code: Optional[str],
+    employee_ids: list[int] | None = None,
 ) -> EngineFilters:
     return EngineFilters(
+        employee_ids=employee_ids,
         department_id=department_id[0] if department_id else None,
         location_id=location_id[0] if location_id else None,
         designation_id=designation_id[0] if designation_id else None,
@@ -134,7 +136,7 @@ def advanced_report(
     shift_id: Optional[list[int]] = Query(None),
     employee_code: Optional[str] = None,
     db: Session = Depends(get_db),
-    _=Depends(require("report.view")),
+    user: User = Depends(require("report.view")),
 ):
     if report not in REPORT_MAP:
         raise HTTPException(400, f"Unknown report '{report}'")
@@ -142,6 +144,7 @@ def advanced_report(
     try:
         return build_report(db, report, start, end, _filters(
             department_id, location_id, designation_id, shift_id, employee_code,
+            scoped_employee_ids(db, user),
         ))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -159,7 +162,7 @@ def advanced_export(
     shift_id: Optional[list[int]] = Query(None),
     employee_code: Optional[str] = None,
     db: Session = Depends(get_db),
-    _=Depends(require("report.export", "report.view")),
+    user: User = Depends(require("report.export", "report.view")),
 ):
     if report not in REPORT_MAP:
         raise HTTPException(400, f"Unknown report '{report}'")
@@ -168,6 +171,7 @@ def advanced_export(
     start, end = _dates(from_date, to_date)
     payload = build_report(db, report, start, end, _filters(
         department_id, location_id, designation_id, shift_id, employee_code,
+        scoped_employee_ids(db, user),
     ))
     content = {
         "xlsx": to_xlsx_bytes,
@@ -237,9 +241,12 @@ def list_regularizations(
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     db: Session = Depends(get_db),
-    _=Depends(require("report.view", "attendance.view")),
+    user: User = Depends(require("report.view", "attendance.view")),
 ):
     query = db.query(Regularization)
+    employee_ids = scoped_employee_ids(db, user)
+    if employee_ids is not None:
+        query = query.filter(Regularization.employee_id.in_(employee_ids))
     start = parse_date(from_date, date.today() - timedelta(days=365))
     end = parse_date(to_date, date.today())
     if start:
@@ -275,8 +282,15 @@ def create_regularization(
 
 
 @router.get("/on-duty")
-def list_on_duty(db: Session = Depends(get_db), _=Depends(require("report.view", "attendance.view"))):
-    return db.query(OnDutyRequest).order_by(OnDutyRequest.from_date.desc()).limit(1000).all()
+def list_on_duty(
+    db: Session = Depends(get_db),
+    user: User = Depends(require("report.view", "attendance.view")),
+):
+    query = db.query(OnDutyRequest)
+    employee_ids = scoped_employee_ids(db, user)
+    if employee_ids is not None:
+        query = query.filter(OnDutyRequest.employee_id.in_(employee_ids))
+    return query.order_by(OnDutyRequest.from_date.desc()).limit(1000).all()
 
 
 @router.post("/on-duty", status_code=201)
@@ -306,8 +320,15 @@ class CompOffAccrueIn(BaseModel):
 
 
 @router.get("/comp-offs")
-def list_comp_offs(db: Session = Depends(get_db), _=Depends(require("report.view", "attendance.view"))):
-    return db.query(CompOff).order_by(CompOff.work_date.desc()).limit(1000).all()
+def list_comp_offs(
+    db: Session = Depends(get_db),
+    user: User = Depends(require("report.view", "attendance.view")),
+):
+    query = db.query(CompOff)
+    employee_ids = scoped_employee_ids(db, user)
+    if employee_ids is not None:
+        query = query.filter(CompOff.employee_id.in_(employee_ids))
+    return query.order_by(CompOff.work_date.desc()).limit(1000).all()
 
 
 @router.post("/comp-offs/accrue")
@@ -336,6 +357,9 @@ def comp_off_balance(
         employee_id = user.employee_id
     if not employee_id:
         raise HTTPException(400, "employee_id is required")
+    employee_ids = scoped_employee_ids(db, user)
+    if employee_ids is not None and employee_id not in employee_ids:
+        raise HTTPException(403, "You can only view balance for your team")
     return balance_for(db, employee_id)
 
 

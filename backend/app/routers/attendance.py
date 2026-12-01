@@ -5,7 +5,7 @@ from fastapi.responses import Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from app.auth import get_current_user, require, scoped_employee_id
+from app.auth import get_current_user, require, scoped_employee_ids
 from app.config import settings
 from app.database import get_db
 from app.models import AttendanceRecord, Designation, Employee, PunchLog, User
@@ -45,9 +45,12 @@ def _log_query(
         query = query.filter(PunchLog.punch_time >= datetime.combine(start, time.min))
     if end:
         query = query.filter(PunchLog.punch_time < datetime.combine(end + timedelta(days=1), time.min))
-    scoped = scoped_employee_id(user)
-    if scoped:
-        query = query.filter(PunchLog.employee_id == scoped)
+    scoped = scoped_employee_ids(db, user)
+    if scoped is not None:
+        if employee_id is not None:
+            query = query.filter(PunchLog.employee_id == (employee_id if employee_id in scoped else -1))
+        else:
+            query = query.filter(PunchLog.employee_id.in_(scoped))
     elif employee_id:
         query = query.filter(PunchLog.employee_id == employee_id)
     return query
@@ -66,9 +69,12 @@ def _record_query(
         query = query.filter(AttendanceRecord.record_date >= start)
     if end:
         query = query.filter(AttendanceRecord.record_date <= end)
-    scoped = scoped_employee_id(user)
-    if scoped:
-        query = query.filter(AttendanceRecord.employee_id == scoped)
+    scoped = scoped_employee_ids(db, user)
+    if scoped is not None:
+        if employee_id is not None:
+            query = query.filter(AttendanceRecord.employee_id == (employee_id if employee_id in scoped else -1))
+        else:
+            query = query.filter(AttendanceRecord.employee_id.in_(scoped))
     elif employee_id:
         query = query.filter(AttendanceRecord.employee_id == employee_id)
     if department_id:
@@ -319,8 +325,10 @@ def recompute_view(
     if (end - start).days >= 366:
         raise HTTPException(400, "Recompute range cannot exceed one year")
 
-    own_id = scoped_employee_id(user) if user else None
-    employee_ids = [own_id] if own_id else ([employee_id] if employee_id else None)
+    scoped = scoped_employee_ids(db, user)
+    if scoped is not None and employee_id is not None and employee_id not in scoped:
+        employee_id = -1
+    employee_ids = scoped if scoped is not None else ([employee_id] if employee_id else None)
     filters = EngineFilters(
         employee_ids=employee_ids,
         department_id=department_id,
@@ -369,9 +377,9 @@ def recompute_all(db: Session = Depends(get_db), _=Depends(require("attendance.m
 def today_summary(db: Session = Depends(get_db), user: User = Depends(require("attendance.view", "self.portal"))):
     today = date.today()
     query = db.query(AttendanceRecord).filter(AttendanceRecord.record_date == today)
-    scoped = scoped_employee_id(user)
-    if scoped:
-        query = query.filter(AttendanceRecord.employee_id == scoped)
+    scoped = scoped_employee_ids(db, user)
+    if scoped is not None:
+        query = query.filter(AttendanceRecord.employee_id.in_(scoped))
     records = query.all()
     return {
         "date": today.isoformat(),

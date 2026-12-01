@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import Role, RoleGroup, User
+from app.models import Employee, Role, RoleGroup, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
@@ -66,8 +66,60 @@ def is_hr(user: User) -> bool:
     )
 
 
+def _has_broad_employee_access(user: User) -> bool:
+    return bool(
+        is_admin(user)
+        or can(user, "access.manage")
+        or can(user, "employee.create")
+        or can(user, "employee.edit")
+        or can(user, "attendance.manage")
+        or can(user, "leave.final_approve")
+        or can(user, "leave.verify")
+        or can(user, "payroll.manage")
+        or can(user, "shift.manage")
+        or can(user, "device.manage")
+    )
+
+
+def scoped_employee_ids(db: Session, user: User | None) -> list[int] | None:
+    """Employee IDs visible to this user; None means all employees.
+
+    Managers/team leads are restricted to their own employee record plus direct
+    reports. HR/Admin/broad-access users see all employees. Self-service users
+    without employee-wide view access see only themselves.
+    """
+    if user is None:
+        return None
+    if not user.employee_id:
+        if _has_broad_employee_access(user):
+            return None
+        if can(user, "employee.view") or can(user, "attendance.view") or can(user, "report.view"):
+            return []
+        # Backwards-compatible for internal callers/tests with no real user.
+        return None
+
+    if not can(user, "employee.view"):
+        return [user.employee_id]
+
+    if _has_broad_employee_access(user):
+        return None
+
+    if can(user, "leave.manager_approve") or can(user, "attendance.view") or can(user, "report.view"):
+        report_ids = [
+            row.id for row in db.query(Employee.id)
+            .filter(Employee.manager_id == user.employee_id).all()
+        ]
+        return sorted({user.employee_id, *report_ids})
+
+    return [user.employee_id]
+
+
 def scoped_employee_id(user: User) -> int | None:
-    """Non-HR users only ever see their own employee data."""
+    """Legacy self-only scope helper.
+
+    Prefer ``scoped_employee_ids`` for team-aware scoping. This remains for
+    callers that only need the self-service-only case.
+    """
     if user.employee_id and not can(user, "employee.view"):
         return user.employee_id
     return None

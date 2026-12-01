@@ -6,9 +6,9 @@ from fastapi.responses import Response
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.auth import require
+from app.auth import require, scoped_employee_ids
 from app.database import get_db
-from app.models import AttendanceRecord, Department, Designation, Employee
+from app.models import AttendanceRecord, Department, Designation, Employee, User
 from app.services.attendance import recompute_records
 from app.services.attendance_engine import EngineFilters
 from app.services.report_pdf import STATUS_KEYS, build_report_pdf
@@ -34,12 +34,15 @@ AGGREGATE_COLUMNS = [
 def _records(
     db: Session, start: date, end: date, department_id: int | None,
     designation_id: int | None = None, employee_id: int | None = None,
+    employee_ids: list[int] | None = None,
 ):
     query = (
         db.query(AttendanceRecord)
         .join(Employee)
         .filter(AttendanceRecord.record_date >= start, AttendanceRecord.record_date <= end)
     )
+    if employee_ids is not None:
+        query = query.filter(AttendanceRecord.employee_id.in_(employee_ids))
     if department_id:
         query = query.filter(Employee.department_id == department_id)
     if designation_id:
@@ -51,7 +54,7 @@ def _records(
 
 def _employees(
     db: Session, start: date, end: date, department_id: int | None,
-    designation_id: int | None = None,
+    designation_id: int | None = None, employee_ids: list[int] | None = None,
 ) -> list[Employee]:
     """All current employees for the filter, plus anyone with records in the period.
 
@@ -67,6 +70,8 @@ def _employees(
         with_records = with_records.filter(Employee.department_id == department_id)
     if designation_id:
         with_records = with_records.filter(Employee.designation_id == designation_id)
+    if employee_ids is not None:
+        with_records = with_records.filter(Employee.id.in_(employee_ids))
 
     query = db.query(Employee).filter(
         or_(Employee.status == "active", Employee.id.in_(select(with_records.subquery().c.employee_id)))
@@ -75,6 +80,8 @@ def _employees(
         query = query.filter(Employee.department_id == department_id)
     if designation_id:
         query = query.filter(Employee.designation_id == designation_id)
+    if employee_ids is not None:
+        query = query.filter(Employee.id.in_(employee_ids))
     return query.order_by(Employee.employee_code).all()
 
 
@@ -216,6 +223,7 @@ def _build_payload(
     week: int | None,
     department_id: int | None,
     designation_id: int | None = None,
+    user: User | None = None,
 ) -> dict:
     start, end, period_label, filename = _period_bounds(
         report_type, date_str, year, month, week
@@ -226,12 +234,13 @@ def _build_payload(
     designation = db.query(Designation).get(designation_id) if designation_id else None
     designation_label = designation.name if designation else "All designations"
 
-    records = _records(db, start, end, department_id, designation_id)
+    employee_ids = scoped_employee_ids(db, user)
+    records = _records(db, start, end, department_id, designation_id, employee_ids=employee_ids)
     records_by_employee = defaultdict(list)
     for record in records:
         records_by_employee[record.employee_id].append(record)
 
-    employees = _employees(db, start, end, department_id, designation_id)
+    employees = _employees(db, start, end, department_id, designation_id, employee_ids)
     daily = report_type == "daily"
     rows = (_daily_rows(employees, records_by_employee, start) if daily
             else _aggregate_rows(employees, records_by_employee))
@@ -295,9 +304,9 @@ def daily_report(
     department_id: int | None = None,
     designation_id: int | None = None,
     db: Session = Depends(get_db),
-    _=Depends(require("report.view")),
+    user: User = Depends(require("report.view")),
 ):
-    return _build_payload(db, "daily", date_str, None, None, None, department_id, designation_id)
+    return _build_payload(db, "daily", date_str, None, None, None, department_id, designation_id, user)
 
 
 @router.get("/weekly")
@@ -307,9 +316,9 @@ def weekly_report(
     department_id: int | None = None,
     designation_id: int | None = None,
     db: Session = Depends(get_db),
-    _=Depends(require("report.view")),
+    user: User = Depends(require("report.view")),
 ):
-    return _build_payload(db, "weekly", None, year, None, week, department_id, designation_id)
+    return _build_payload(db, "weekly", None, year, None, week, department_id, designation_id, user)
 
 
 @router.get("/monthly")
@@ -319,9 +328,9 @@ def monthly_report(
     department_id: int | None = None,
     designation_id: int | None = None,
     db: Session = Depends(get_db),
-    _=Depends(require("report.view")),
+    user: User = Depends(require("report.view")),
 ):
-    return _build_payload(db, "monthly", None, year, month, None, department_id, designation_id)
+    return _build_payload(db, "monthly", None, year, month, None, department_id, designation_id, user)
 
 
 @router.get("/export")
@@ -334,9 +343,9 @@ def export_report(
     department_id: int | None = None,
     designation_id: int | None = None,
     db: Session = Depends(get_db),
-    _=Depends(require("report.export", "report.view")),
+    user: User = Depends(require("report.export", "report.view")),
 ):
-    payload = _build_payload(db, type, date_str, year, month, week, department_id, designation_id)
+    payload = _build_payload(db, type, date_str, year, month, week, department_id, designation_id, user)
     columns = payload["columns"]
     labeled_rows = [
         {label: row.get(key, "") for key, label in columns}
@@ -355,9 +364,9 @@ def export_report_pdf(
     department_id: int | None = None,
     designation_id: int | None = None,
     db: Session = Depends(get_db),
-    _=Depends(require("report.export", "report.view")),
+    user: User = Depends(require("report.export", "report.view")),
 ):
-    payload = _build_payload(db, type, date_str, year, month, week, department_id, designation_id)
+    payload = _build_payload(db, type, date_str, year, month, week, department_id, designation_id, user)
     content = build_report_pdf(payload)
     return Response(
         content=content,

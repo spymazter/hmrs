@@ -49,7 +49,7 @@ def test_holiday_refresh_restores_holiday_status_and_report_counts():
         ) == other_before
 
         payload = reports.daily_report(
-            date_str=HOLIDAY.isoformat(), db=db, _=None
+            date_str=HOLIDAY.isoformat(), db=db, user=None
         )
         assert payload["summary"]["holidays"] > 0
     finally:
