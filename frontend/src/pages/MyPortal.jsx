@@ -36,6 +36,7 @@ export default function MyPortal() {
   const [profile, setProfile] = useState(null)
   const [attendance, setAttendance] = useState([])
   const [payslips, setPayslips] = useState([])
+  const [letters, setLetters] = useState([])
   const [documents, setDocuments] = useState([])
   const [leaveRows, setLeaveRows] = useState([])
   const [leaveBalances, setLeaveBalances] = useState([])
@@ -71,6 +72,12 @@ export default function MyPortal() {
       .catch(() => {})
   }
 
+  const loadLetters = () => {
+    api.get('/letters/mine')
+      .then((r) => setLetters(r.data))
+      .catch(() => {})
+  }
+
   const loadLeaves = () => {
     const mine = user?.employee_id ? `?employee_id=${user.employee_id}` : ''
     api.get(`/leaves/requests${mine}`).then((r) => setLeaveRows(r.data)).catch(() => {})
@@ -85,6 +92,7 @@ export default function MyPortal() {
   useEffect(() => {
     api.get('/employees/me').then((r) => setProfile(r.data)).catch((e) => setError(errorMessage(e)))
     loadDocuments()
+    loadLetters()
     loadLeaves()
   }, [])
 
@@ -106,6 +114,19 @@ export default function MyPortal() {
       const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }))
       const link = document.createElement('a')
       link.href = url; link.download = `salary_slip_${slip.period_name}.pdf`; link.click()
+      URL.revokeObjectURL(url)
+    } catch (err) { setError(errorMessage(err)) }
+  }
+
+  const downloadLetter = async (row) => {
+    setError('')
+    try {
+      const res = await api.get(`/letters/${row.id}/pdf`, { responseType: 'blob' })
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${row.letter_type}_${row.letter_number || row.id}.pdf`
+      link.click()
       URL.revokeObjectURL(url)
     } catch (err) { setError(errorMessage(err)) }
   }
@@ -248,6 +269,14 @@ export default function MyPortal() {
               { label: 'Net pay', render: (r) => `₹${Number(r.net_salary).toLocaleString('en-IN')}` },
               { label: 'Status', render: (r) => <Badge status={r.status} /> },
               { label: '', className: 'text-right', render: (r) => <button className="btn btn-outline btn-sm" onClick={() => download(r)}><Download size={14} /> PDF</button> },
+            ]} />
+          </Card>
+          <Card title="My letters" subtitle="HR-approved letters available to you">
+            <DataTable rows={letters} emptyText="No letters available yet" columns={[
+              { label: 'Reference', render: (r) => <><span className="strong">{r.letter_number || `LTR-${r.id}`}</span><div className="muted">{r.letter_type}</div></> },
+              { label: 'Issued', render: (r) => r.issue_date || '—' },
+              { label: 'Status', render: (r) => <Badge status={r.status} /> },
+              { label: '', className: 'text-right', render: (r) => <button className="btn btn-outline btn-sm" onClick={() => downloadLetter(r)}><Download size={14} /> PDF</button> },
             ]} />
           </Card>
           <Card title="Profile details">

@@ -11,17 +11,24 @@ const STATUS_OPTIONS = [
   { value: 'left', label: 'Left' },
 ]
 const GENDER_OPTIONS = ['Male', 'Female', 'Other'].map((v) => ({ value: v, label: v }))
+const HR_FIELDS = [
+  'ctc', 'probation_months', 'confirmation_date', 'father_or_spouse_name',
+  'pan_number', 'aadhaar_number', 'bank_name', 'bank_account', 'bank_ifsc',
+]
 
 const EMPTY = {
   employee_code: '', first_name: '', last_name: '', email: '', phone: '',
   gender: '', date_of_birth: '', date_of_joining: todayStr(), status: 'active', device_user_id: '',
   department_id: '', designation_id: '', shift_id: '', shift_group_id: '', location_id: '', manager_id: '',
   nominee_name: '', nominee_relationship: '',
+  ctc: '', probation_months: '', confirmation_date: '', father_or_spouse_name: '',
+  pan_number: '', aadhaar_number: '', bank_name: '', bank_account: '', bank_ifsc: '',
   create_login: false, login_password: 'emp123',
 }
 
 export default function Employees() {
   const { has } = useAuth()
+  const canHrFields = has('letter.manage')
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -115,9 +122,10 @@ export default function Employees() {
     setError('')
     try {
       const payload = { ...form }
+      if (!canHrFields) HR_FIELDS.forEach((key) => { delete payload[key] })
       ;['department_id', 'designation_id', 'shift_id', 'shift_group_id', 'location_id', 'manager_id'].forEach((k) => { if (payload[k] === '') payload[k] = null })
-      if (!payload.date_of_joining) payload.date_of_joining = null
-      if (!payload.date_of_birth) payload.date_of_birth = null
+      ;['ctc', 'probation_months'].forEach((k) => { payload[k] = payload[k] === '' ? null : Number(payload[k]) })
+      ;['date_of_joining', 'date_of_birth', 'confirmation_date'].forEach((k) => { if (!payload[k]) payload[k] = null })
       if (editing) {
         delete payload.create_login
         delete payload.login_password
@@ -213,6 +221,19 @@ export default function Employees() {
           <Field label="Date of joining"><input type="date" value={form.date_of_joining} onChange={(e) => setForm({ ...form, date_of_joining: e.target.value })} /></Field>
           <Field label="Nominee name"><input value={form.nominee_name || ''} onChange={(e) => setForm({ ...form, nominee_name: e.target.value })} placeholder="—" /></Field>
           <Field label="Nominee relationship"><input value={form.nominee_relationship || ''} onChange={(e) => setForm({ ...form, nominee_relationship: e.target.value })} placeholder="—" /></Field>
+          {canHrFields && (
+            <>
+              <Field label="Father / spouse name" hint="Used on appointment and offer letters"><input value={form.father_or_spouse_name || ''} onChange={(e) => setForm({ ...form, father_or_spouse_name: e.target.value })} placeholder="—" /></Field>
+              <Field label="CTC (annual)" hint="Hard stop for letter generation if blank"><input type="number" min="0" value={form.ctc ?? ''} onChange={(e) => setForm({ ...form, ctc: e.target.value })} placeholder="—" /></Field>
+              <Field label="Probation (months)"><input type="number" min="0" value={form.probation_months ?? ''} onChange={(e) => setForm({ ...form, probation_months: e.target.value })} placeholder="—" /></Field>
+              <Field label="Confirmation date"><input type="date" value={form.confirmation_date || ''} onChange={(e) => setForm({ ...form, confirmation_date: e.target.value })} /></Field>
+              <Field label="PAN number"><input value={form.pan_number || ''} onChange={(e) => setForm({ ...form, pan_number: e.target.value })} placeholder="—" /></Field>
+              <Field label="Aadhaar number"><input value={form.aadhaar_number || ''} onChange={(e) => setForm({ ...form, aadhaar_number: e.target.value })} placeholder="—" /></Field>
+              <Field label="Bank name"><input value={form.bank_name || ''} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} placeholder="—" /></Field>
+              <Field label="Bank account number"><input value={form.bank_account || ''} onChange={(e) => setForm({ ...form, bank_account: e.target.value })} placeholder="—" /></Field>
+              <Field label="Bank IFSC"><input value={form.bank_ifsc || ''} onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value })} placeholder="—" /></Field>
+            </>
+          )}
           <Field label="Status"><SearchableSelect value={form.status} onChange={(v) => setForm({ ...form, status: v })} options={STATUS_OPTIONS} clearable={false} /></Field>
           {!editing && (
             <>

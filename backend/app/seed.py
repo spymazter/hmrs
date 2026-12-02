@@ -24,6 +24,8 @@ def _role_permissions(name: str) -> list[str]:
         return [
             "dashboard.view", "employee.view", "employee.create", "employee.edit",
             "document.view", "document.manage", "document.hr", "circular.manage",
+            "letter.view", "letter.manage", "letter.approve",
+            "appraisal.self", "appraisal.manage", "appraisal.final",
             "shift.view", "shift.manage", "attendance.view", "attendance.manage",
             "device.view", "report.view", "report.export", "leave.view",
             "leave.manage", "leave.approve", "leave.verify", "leave.quota.manage",
@@ -39,10 +41,12 @@ def _role_permissions(name: str) -> list[str]:
         return [
             "dashboard.view", "employee.view", "attendance.view", "report.view",
             "leave.view", "leave.approve", "leave.manager_approve", "self.portal",
+            "appraisal.self", "appraisal.manage",
         ]
     return [
         "dashboard.view", "self.portal", "attendance.view", "payslip.view",
         "payslip.pdf", "leave.view", "leave.manage", "document.view",
+        "appraisal.self",
     ]
 
 

@@ -55,6 +55,18 @@ _COLUMN_MIGRATIONS = {
         "location_id": "INTEGER",
         "shift_group_id": "INTEGER",
         "identity_key": "VARCHAR(64)",
+        "ctc": "FLOAT",
+        "probation_months": "INTEGER",
+        "confirmation_date": "DATE",
+        "father_or_spouse_name": "VARCHAR(120)",
+        "pan_number": "VARCHAR(30)",
+        "aadhaar_number": "VARCHAR(40)",
+        "bank_name": "VARCHAR(120)",
+        "bank_account": "VARCHAR(50)",
+        "bank_ifsc": "VARCHAR(20)",
+    },
+    "letters": {
+        "body_snapshot": "TEXT",
     },
     "users": {
         "profile_completed": "BOOLEAN DEFAULT 0 NOT NULL",
@@ -482,6 +494,104 @@ def _grant_circular_permissions() -> None:
                 )
 
 
+def _grant_module_permissions() -> None:
+    """Grant letter and appraisal permissions to existing role records."""
+    grants = {
+        "admin": {
+            "letter.view", "letter.manage", "letter.approve",
+            "appraisal.self", "appraisal.manage", "appraisal.final",
+        },
+        "hr manager": {
+            "letter.view", "letter.manage", "letter.approve",
+            "appraisal.self", "appraisal.manage", "appraisal.final",
+        },
+        "manager": {"appraisal.self", "appraisal.manage"},
+        "employee": {"appraisal.self"},
+    }
+    with engine.begin() as connection:
+        rows = connection.execute(text("SELECT id, name, permissions FROM roles")).fetchall()
+        for row in rows:
+            wanted = grants.get((row.name or "").strip().casefold())
+            if not wanted:
+                continue
+            try:
+                permissions = json.loads(row.permissions or "[]")
+            except (TypeError, ValueError):
+                permissions = []
+            updated = list(permissions)
+            for code in sorted(wanted):
+                if code not in updated:
+                    updated.append(code)
+            if updated != permissions:
+                connection.execute(
+                    text("UPDATE roles SET permissions = :permissions WHERE id = :id"),
+                    {"permissions": json.dumps(updated), "id": row.id},
+                )
+
+
+DEFAULT_APPOINTMENT_TEMPLATE = """
+<p><strong>{{company_name}}</strong><br/>{{company_address}}</p>
+<p>Ref: {{letter_number}}<br/>Date: {{issue_date}}</p>
+<p>Dear {{employee_name}},</p>
+<p>We are pleased to appoint you as <strong>{{designation}}</strong> in our
+{{department}} department at {{location}}, with effect from {{joining_date}}.</p>
+<p>Your annual cost to company will be {{ctc}}. You will be on probation for
+{{probation_months}} months, confirmed on {{confirmation_date}}, subject to
+satisfactory performance and verification of your documents.</p>
+<p>Please acknowledge acceptance by signing a copy of this letter.</p>
+<p>Sincerely,<br/>{{signatory_name}}<br/>{{signatory_designation}}<br/>{{company_name}}</p>
+"""
+
+DEFAULT_OFFER_TEMPLATE = """
+<p><strong>{{company_name}}</strong><br/>{{company_address}}</p>
+<p>Ref: {{letter_number}}<br/>Date: {{issue_date}}</p>
+<p>Dear {{candidate_name}},</p>
+<p>We are pleased to offer you the position of <strong>{{designation}}</strong>
+in our {{department}} department at {{location}}. Your proposed joining date is
+{{joining_date}} and the annual cost to company will be {{ctc}}.</p>
+<p>This offer is valid until {{offer_valid_until}} and is subject to background
+verification and submission of the required documents.</p>
+<p>Sincerely,<br/>{{signatory_name}}<br/>{{signatory_designation}}<br/>{{company_name}}</p>
+"""
+
+
+def _seed_letter_templates() -> None:
+    """Install starter letter templates once; HR/admin can edit them later."""
+    with engine.begin() as connection:
+        # Fill only missing letterhead values; never overwrite HR's edits.
+        for key, value in (
+            ("company_name", "HRMS"),
+            ("company_address", ""),
+            ("signatory_name", ""),
+            ("signatory_designation", "HR Manager"),
+        ):
+            existing = connection.execute(text(
+                "SELECT value FROM app_settings WHERE key = :key"
+            ), {"key": key}).fetchone()
+            if existing is None:
+                connection.execute(text(
+                    "INSERT INTO app_settings (key, value, updated_at) "
+                    "VALUES (:key, :value, CURRENT_TIMESTAMP)"
+                ), {"key": key, "value": value})
+
+        marker = connection.execute(text(
+            "SELECT value FROM app_settings WHERE key = 'letter_templates_seeded_v1'"
+        )).fetchone()
+        if marker:
+            return
+        for name, letter_type, body in (
+            ("Standard appointment letter", "appointment", DEFAULT_APPOINTMENT_TEMPLATE),
+            ("Standard offer letter", "offer", DEFAULT_OFFER_TEMPLATE),
+        ):
+            connection.execute(text(
+                "INSERT INTO letter_templates (name, letter_type, body, version, is_active, created_at, updated_at) "
+                "VALUES (:name, :letter_type, :body, 1, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            ), {"name": name, "letter_type": letter_type, "body": body.strip()})
+        connection.execute(text(
+            "INSERT INTO app_settings (key, value, updated_at) VALUES ('letter_templates_seeded_v1', '1', CURRENT_TIMESTAMP)"
+        ))
+
+
 def run_migrations() -> None:
     """Add new columns to an existing database without recreating tables."""
     inspector = inspect(engine)
@@ -516,6 +626,8 @@ def run_migrations() -> None:
     _grant_document_permissions()
     _create_circular_tables()
     _grant_circular_permissions()
+    _grant_module_permissions()
+    _seed_letter_templates()
     _create_leave_tables()
     _seed_leave_defaults()
     _retire_sick_leave()

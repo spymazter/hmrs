@@ -280,6 +280,15 @@ class EmployeeBase(BaseModel):
     address: Optional[str] = None
     nominee_name: Optional[str] = None
     nominee_relationship: Optional[str] = None
+    ctc: Optional[float] = None
+    probation_months: Optional[int] = None
+    confirmation_date: Optional[date] = None
+    father_or_spouse_name: Optional[str] = None
+    pan_number: Optional[str] = None
+    aadhaar_number: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_account: Optional[str] = None
+    bank_ifsc: Optional[str] = None
     date_of_joining: Optional[date] = None
     status: str = "active"
     device_user_id: Optional[str] = None
@@ -312,6 +321,15 @@ class EmployeeUpdate(BaseModel):
     address: Optional[str] = None
     nominee_name: Optional[str] = None
     nominee_relationship: Optional[str] = None
+    ctc: Optional[float] = None
+    probation_months: Optional[int] = None
+    confirmation_date: Optional[date] = None
+    father_or_spouse_name: Optional[str] = None
+    pan_number: Optional[str] = None
+    aadhaar_number: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_account: Optional[str] = None
+    bank_ifsc: Optional[str] = None
     date_of_joining: Optional[date] = None
     status: Optional[str] = None
     device_user_id: Optional[str] = None
@@ -748,6 +766,87 @@ class PayslipOut(ORMBase):
     net_salary: float
     status: str
     generated_at: Optional[datetime] = None
+
+
+# Letters --------------------------------------------------------------------
+class LetterTemplateBase(BaseModel):
+    name: str
+    letter_type: str
+    body: str
+    is_active: bool = True
+
+
+class LetterTemplateCreate(LetterTemplateBase):
+    pass
+
+
+class LetterTemplateUpdate(BaseModel):
+    name: Optional[str] = None
+    body: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class LetterTemplateOut(ORMBase, LetterTemplateBase):
+    id: int
+    version: int
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class LetterCreate(BaseModel):
+    letter_type: str
+    template_id: int
+    employee_id: Optional[int] = None
+    candidate_name: Optional[str] = None
+    candidate_email: Optional[str] = None
+    candidate_phone: Optional[str] = None
+    candidate_address: Optional[str] = None
+    designation: Optional[str] = None
+    department: Optional[str] = None
+    location: Optional[str] = None
+    ctc: Optional[float] = None
+    probation_months: Optional[int] = None
+    joining_date: Optional[date] = None
+    offer_valid_until: Optional[date] = None
+    letter_number: Optional[str] = None
+    issue_date: Optional[date] = None
+
+    @field_validator("joining_date", "offer_valid_until", "issue_date", mode="before")
+    @classmethod
+    def blank_date_is_missing(cls, value):
+        return None if value == "" else value
+
+
+class LetterOut(ORMBase):
+    id: int
+    letter_type: str
+    template_id: Optional[int] = None
+    template_version: Optional[int] = None
+    employee_id: Optional[int] = None
+    employee_code: Optional[str] = None
+    employee_name: Optional[str] = None
+    candidate_name: Optional[str] = None
+    candidate_email: Optional[str] = None
+    designation: Optional[str] = None
+    department: Optional[str] = None
+    location: Optional[str] = None
+    ctc: Optional[float] = None
+    probation_months: Optional[int] = None
+    joining_date: Optional[date] = None
+    letter_number: Optional[str] = None
+    issue_date: Optional[date] = None
+    status: str
+    pdf_filename: Optional[str] = None
+    created_at: Optional[datetime] = None
+    approved_at: Optional[datetime] = None
+    generated_at: Optional[datetime] = None
+
+
+class LetterSettings(BaseModel):
+    company_name: str = ""
+    company_address: str = ""
+    signatory_name: str = ""
+    signatory_designation: str = ""
 
 
 # Audit ----------------------------------------------------------------------

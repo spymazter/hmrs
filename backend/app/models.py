@@ -196,6 +196,15 @@ class Employee(Base):
     address = Column(Text)
     nominee_name = Column(String(100))
     nominee_relationship = Column(String(50))
+    ctc = Column(Float)
+    probation_months = Column(Integer)
+    confirmation_date = Column(Date)
+    father_or_spouse_name = Column(String(120))
+    pan_number = Column(String(30))
+    aadhaar_number = Column(String(40))
+    bank_name = Column(String(120))
+    bank_account = Column(String(50))
+    bank_ifsc = Column(String(20))
     date_of_joining = Column(Date)
     status = Column(String(30), default="active")  # active / inactive / left
     device_user_id = Column(String(50), unique=True, index=True)
@@ -703,6 +712,99 @@ class Payslip(Base):
         return self.period.year if self.period else None
 
     __table_args__ = (UniqueConstraint("employee_id", "period_id", name="uq_payslip"),)
+
+
+class LetterTemplate(Base):
+    """Editable HTML letter body with {{token}} placeholders."""
+    __tablename__ = "letter_templates"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(120), nullable=False)
+    letter_type = Column(String(30), nullable=False, index=True)
+    body = Column(Text, nullable=False)
+    version = Column(Integer, default=1, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
+class Letter(Base):
+    """A letter request, approval record and frozen generated PDF snapshot."""
+    __tablename__ = "letters"
+
+    id = Column(Integer, primary_key=True)
+    letter_type = Column(String(30), nullable=False, index=True)
+    template_id = Column(Integer, ForeignKey("letter_templates.id", ondelete="SET NULL"))
+    template_version = Column(Integer)
+    body_snapshot = Column(Text)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"), index=True)
+    candidate_name = Column(String(150))
+    candidate_email = Column(String(150))
+    candidate_phone = Column(String(30))
+    candidate_address = Column(Text)
+    designation = Column(String(120))
+    department = Column(String(120))
+    location = Column(String(120))
+    ctc = Column(Float)
+    probation_months = Column(Integer)
+    joining_date = Column(Date)
+    offer_valid_until = Column(Date)
+    letter_number = Column(String(50))
+    issue_date = Column(Date)
+    status = Column(String(30), default="draft", nullable=False, index=True)
+    values_json = Column(JSON, default=dict)
+    pdf_filename = Column(String(200))
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    approved_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    approved_at = Column(DateTime)
+    generated_at = Column(DateTime)
+    sent_at = Column(DateTime)
+    converted_employee_id = Column(Integer, ForeignKey("employees.id", ondelete="SET NULL"))
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    template = relationship("LetterTemplate")
+    employee = relationship("Employee", foreign_keys=[employee_id])
+
+
+class AppraisalCycle(Base):
+    __tablename__ = "appraisal_cycles"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(120), nullable=False)
+    from_date = Column(Date, nullable=False)
+    to_date = Column(Date, nullable=False)
+    status = Column(String(30), default="draft", nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+
+
+class Appraisal(Base):
+    __tablename__ = "appraisals"
+
+    id = Column(Integer, primary_key=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    cycle_id = Column(Integer, ForeignKey("appraisal_cycles.id", ondelete="CASCADE"), nullable=False, index=True)
+    self_rating = Column(Float)
+    self_summary = Column(Text)
+    manager_rating = Column(Float)
+    manager_summary = Column(Text)
+    hr_rating = Column(Float)
+    hr_summary = Column(Text)
+    status = Column(String(30), default="draft", nullable=False, index=True)
+    recommended_increment_pct = Column(Float)
+    revised_designation = Column(String(120))
+    effective_date = Column(Date)
+    pdf_filename = Column(String(200))
+    submitted_at = Column(DateTime)
+    manager_submitted_at = Column(DateTime)
+    finalized_at = Column(DateTime)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    employee = relationship("Employee")
+    cycle = relationship("AppraisalCycle")
+
+    __table_args__ = (UniqueConstraint("employee_id", "cycle_id", name="uq_appraisal_employee_cycle"),)
 
 
 class AppSetting(Base):
