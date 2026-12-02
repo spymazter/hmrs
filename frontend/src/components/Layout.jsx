@@ -6,8 +6,10 @@ import {
 } from 'lucide-react'
 import api, { errorMessage } from '../api'
 import { useAuth } from '../context/AuthContext'
-import { Modal, Field, Notice } from './ui'
+import { Modal, Field, Notice, SearchableSelect } from './ui'
 import BirthdayCelebration from './BirthdayCelebration'
+
+const GENDER_OPTIONS = ['Male', 'Female'].map((value) => ({ value, label: value }))
 
 const NAV = [
   { section: 'Overview', items: [
@@ -241,7 +243,14 @@ export default function Layout() {
         <Notice type="error">{onboardingError}</Notice>
         <div className="form-grid">
           <Field label="Username" hint="Fixed — cannot be changed"><input value={user?.username || ''} disabled /></Field>
-          <Field label="Gender"><input value={onboarding.gender} onChange={(e) => setOnboarding({ ...onboarding, gender: e.target.value })} /></Field>
+          <Field label="Gender">
+            <SearchableSelect
+              value={onboarding.gender}
+              onChange={(value) => setOnboarding({ ...onboarding, gender: value })}
+              options={GENDER_OPTIONS}
+              placeholder="Select gender"
+            />
+          </Field>
           <Field label="First name"><input value={onboarding.first_name} onChange={(e) => setOnboarding({ ...onboarding, first_name: e.target.value })} /></Field>
           <Field label="Last name"><input value={onboarding.last_name} onChange={(e) => setOnboarding({ ...onboarding, last_name: e.target.value })} /></Field>
           <Field label="Date of birth" hint="You can correct this any time">
