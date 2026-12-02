@@ -169,11 +169,11 @@ def test_employee_uploads_own_kyc_and_hr_can_view(monkeypatch, tmp_path):
 
         uploads = [
             _upload(db, owner_user, owner, category, f"{category}.pdf")
-            for category in documents.EMPLOYEE_KYC_CATEGORIES
+            for category in documents.EMPLOYEE_UPLOAD_CATEGORIES
         ]
 
         assert {document.category for document in uploads} == set(
-            documents.EMPLOYEE_KYC_CATEGORIES
+            documents.EMPLOYEE_UPLOAD_CATEGORIES
         )
         assert {document.id for document in documents.query_visible(db, owner_user)} == {
             document.id for document in uploads
@@ -211,7 +211,7 @@ def test_employee_can_remove_only_own_uploaded_kyc(monkeypatch, tmp_path):
         documents_router.delete_document(own.id, db, user)
         assert db.get(documents.EmployeeDocument, own.id) is None
 
-        with pytest.raises(documents.DocumentError, match="own KYC documents"):
+        with pytest.raises(documents.DocumentError, match="own uploaded documents"):
             documents.remove_document(db, user, hr_uploaded.id)
         assert db.get(documents.EmployeeDocument, hr_uploaded.id) is not None
     finally:

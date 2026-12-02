@@ -11,23 +11,34 @@ const ALL_CATEGORIES = [
   { value: 'appointment_order', label: 'Appointment order' },
   { value: 'medical_fitness', label: 'Medical fitness certificate' },
   { value: 'antecedent_verification', label: 'Antecedent verification form (HR only)' },
+  { value: 'cv', label: 'CV / Resume' },
+  { value: 'qualification_10_12', label: 'Qualification (10th to 12th)' },
+  { value: 'previous_salary_slip', label: 'Previous organisation salary slip' },
+  { value: 'previous_experience_letter', label: 'Previous organisation experience letter' },
   { value: 'employee_pan', label: 'Employee PAN card' },
   { value: 'employee_aadhaar', label: 'Employee Aadhaar card' },
   { value: 'nominee_pan', label: 'Nominee PAN card' },
   { value: 'nominee_aadhaar', label: 'Nominee Aadhaar card' },
 ]
 const KYC_VALUES = ['employee_pan', 'employee_aadhaar', 'nominee_pan', 'nominee_aadhaar']
-const EMPLOYEE_CATEGORIES = ALL_CATEGORIES.filter((c) => KYC_VALUES.includes(c.value))
+const SELF_UPLOAD_VALUES = [
+  ...KYC_VALUES, 'cv', 'qualification_10_12', 'previous_salary_slip', 'previous_experience_letter',
+]
+const EMPLOYEE_CATEGORIES = ALL_CATEGORIES.filter((c) => SELF_UPLOAD_VALUES.includes(c.value))
 const REQUIRED_DOCUMENTS = [
   { value: 'appointment_order', label: 'Appointment order' },
   { value: 'medical_fitness', label: 'Medical fitness' },
+  { value: 'cv', label: 'CV / Resume' },
+  { value: 'qualification_10_12', label: 'Qualification (10th–12th)' },
+  { value: 'previous_salary_slip', label: 'Previous salary slip' },
+  { value: 'previous_experience_letter', label: 'Previous experience letter' },
   { value: 'employee_pan', label: 'Employee PAN' },
   { value: 'employee_aadhaar', label: 'Employee Aadhaar' },
   { value: 'nominee_pan', label: 'Nominee PAN' },
   { value: 'nominee_aadhaar', label: 'Nominee Aadhaar' },
   { value: 'antecedent_verification', label: 'Antecedent verification' },
 ]
-const EMPLOYEE_UPLOAD_DOCS = REQUIRED_DOCUMENTS.filter((doc) => KYC_VALUES.includes(doc.value))
+const EMPLOYEE_UPLOAD_DOCS = REQUIRED_DOCUMENTS.filter((doc) => SELF_UPLOAD_VALUES.includes(doc.value))
 const ROSTER_STATUS_OPTIONS = [
   { value: '', label: 'All statuses' },
   { value: 'complete', label: 'Complete' },
@@ -156,6 +167,17 @@ export default function EmployeeDocuments() {
     })
     return map
   }, [rows])
+
+  const previewDocs = useMemo(() => {
+    if (!preview) return []
+    const order = ALL_CATEGORIES.map((item) => item.value)
+    return rows
+      .filter((row) => row.employee_id === preview.employee_id)
+      .sort((a, b) => (
+        order.indexOf(a.category) - order.indexOf(b.category)
+        || String(b.uploaded_at || '').localeCompare(String(a.uploaded_at || ''))
+      ))
+  }, [rows, preview])
 
   const roster = useMemo(() => employees.map((employee) => {
     const uploaded = documentsByEmployee[employee.id] || new Set()
@@ -425,7 +447,7 @@ export default function EmployeeDocuments() {
         <div style={{ marginBottom: 16 }}>
           <Card
             title={`Employee document status (${completeCount}/${roster.length} complete)`}
-            subtitle="Checklist covers all 7 document types, including the HR-only antecedent verification form"
+            subtitle={`Checklist covers all ${REQUIRED_DOCUMENTS.length} document types, including the HR-only antecedent verification form`}
           >
             <div className="toolbar">
               <input value={rosterSearch} onChange={(e) => setRosterSearch(e.target.value)} placeholder="Search employee name or code…" style={{ width: 260 }} />
@@ -488,7 +510,7 @@ export default function EmployeeDocuments() {
             </div>
           ) : (
             <div className="muted" style={{ padding: '28px 0', textAlign: 'center' }}>
-              {loading ? 'Loading documents…' : isHR ? 'No documents match your filters' : 'No documents uploaded yet — use Upload document to add your PAN / Aadhaar cards.'}
+              {loading ? 'Loading documents…' : isHR ? 'No documents match your filters' : 'No documents uploaded yet — use Upload document to add your CV, qualification, previous employment or KYC files.'}
             </div>
           )
         ) : (
@@ -500,7 +522,7 @@ export default function EmployeeDocuments() {
           />
         )}
         <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>
-          Employees can upload their own PAN and Aadhaar cards here or in My portal. HR uploads (appointment order, medical fitness) appear in the same tile view; antecedent verification forms remain HR-only.
+          Employees can upload their own CV, qualification, previous employment documents, PAN and Aadhaar cards here or in My portal. HR uploads (appointment order, medical fitness, previous employment records) appear in the same tile view; antecedent verification forms remain HR-only. Any document's View button opens one preview window listing all of that employee's files.
         </p>
       </Card>
 
@@ -561,8 +583,8 @@ export default function EmployeeDocuments() {
       <Modal
         open={!!preview}
         onClose={closePreview}
-        title={preview?.original_filename || 'Document preview'}
-        width={900}
+        title={preview ? `${preview.category_label} — ${preview.original_filename}` : 'Document preview'}
+        width={980}
         footer={
           <>
             <button className="btn btn-outline" onClick={() => download(preview)}><Download size={15} /> Download</button>
@@ -570,15 +592,48 @@ export default function EmployeeDocuments() {
           </>
         }
       >
-        {previewLoading ? <div className="loader">Loading preview…</div> : (
-          previewUrl && isImage(preview) ? (
-            <img src={previewUrl} alt={preview.original_filename} style={{ display: 'block', maxWidth: '100%', maxHeight: '62vh', margin: '0 auto' }} />
-          ) : previewUrl && isPdf(preview) ? (
-            <iframe src={previewUrl} title={preview.original_filename} style={{ width: '100%', height: '62vh', border: '1px solid var(--slate-200)' }} />
-          ) : (
-            <div className="muted">Preview is not available for this file type. Download it to view.</div>
-          )
-        )}
+        <div className="doc-preview">
+          <div className="doc-preview-list">
+            <div className="doc-preview-list-head">
+              {preview?.employee_code && (
+                <div className="strong">{preview.employee_code} — {preview.employee_name}</div>
+              )}
+              <div className="muted">{previewDocs.length} document{previewDocs.length === 1 ? '' : 's'}</div>
+            </div>
+            {previewDocs.map((row) => (
+              <button
+                key={row.id}
+                className={`doc-preview-item${row.id === preview?.id ? ' active' : ''}`}
+                onClick={() => setPreview(row)}
+              >
+                {isImage(row) ? <FileImage size={16} /> : <FileText size={16} />}
+                <span className="doc-preview-item-text">
+                  <span className="doc-preview-item-label">{row.category_label}</span>
+                  <span className="doc-preview-item-file">{row.original_filename}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="doc-preview-stage">
+            {previewLoading ? <div className="loader">Loading preview…</div> : (
+              previewUrl && isImage(preview) ? (
+                <img src={previewUrl} alt={preview.original_filename} style={{ display: 'block', maxWidth: '100%', maxHeight: '58vh', margin: '0 auto' }} />
+              ) : previewUrl && isPdf(preview) ? (
+                <iframe src={previewUrl} title={preview.original_filename} style={{ width: '100%', height: '58vh', border: '1px solid var(--slate-200)' }} />
+              ) : (
+                <div className="muted" style={{ padding: '48px 0', textAlign: 'center' }}>
+                  Preview is not available for this file type. Download it to view.
+                </div>
+              )
+            )}
+            {preview && (
+              <div className="doc-preview-meta muted">
+                {Math.ceil((preview.size_bytes || 0) / 1024)} KB · uploaded {fmtDate(preview.uploaded_at)}
+                {preview.uploaded_by_name ? ` by ${preview.uploaded_by_name}` : ''}
+              </div>
+            )}
+          </div>
+        </div>
       </Modal>
     </>
   )

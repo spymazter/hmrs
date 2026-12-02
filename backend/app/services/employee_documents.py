@@ -15,13 +15,17 @@ HR_CATEGORIES = {
     "medical_fitness": "Medical fitness certificate",
     "antecedent_verification": "Antecedent verification form",
 }
-EMPLOYEE_KYC_CATEGORIES = {
+EMPLOYEE_UPLOAD_CATEGORIES = {
+    "cv": "CV / Resume",
+    "qualification_10_12": "Qualification (10th to 12th)",
+    "previous_salary_slip": "Previous organisation salary slip",
+    "previous_experience_letter": "Previous organisation experience letter",
     "employee_pan": "Employee PAN card",
     "employee_aadhaar": "Employee Aadhaar card",
     "nominee_pan": "Nominee PAN card",
     "nominee_aadhaar": "Nominee Aadhaar card",
 }
-CATEGORIES = {**HR_CATEGORIES, **EMPLOYEE_KYC_CATEGORIES}
+CATEGORIES = {**HR_CATEGORIES, **EMPLOYEE_UPLOAD_CATEGORIES}
 CONFIDENTIAL = {"antecedent_verification"}
 ALLOWED_EXTENSIONS = {
     ".pdf", ".doc", ".docx", ".jpg", ".jpeg", ".png",
@@ -105,7 +109,7 @@ def save_document(db: Session, user: User, employee_id: int, category: str,
             raise DocumentError("Only HR can upload employee documents", 403)
         if employee_id != user.employee_id:
             raise DocumentError("You can only upload your own documents", 403)
-        if category not in EMPLOYEE_KYC_CATEGORIES:
+        if category not in EMPLOYEE_UPLOAD_CATEGORIES:
             raise DocumentError("Only HR can upload this document type", 403)
     if category not in CATEGORIES:
         raise DocumentError("Unknown document type")
@@ -152,12 +156,12 @@ def remove_document(db: Session, user: User, document_id: int) -> None:
     if not is_hr(user):
         own_kyc_upload = (
             can_self_upload(user)
-            and document.category in EMPLOYEE_KYC_CATEGORIES
+            and document.category in EMPLOYEE_UPLOAD_CATEGORIES
             and document.employee_id == user.employee_id
             and document.uploaded_by == user.id
         )
         if not own_kyc_upload:
-            raise DocumentError("You can only remove your own KYC documents", 403)
+            raise DocumentError("You can only remove your own uploaded documents", 403)
     path = document_path(document)
     if os.path.exists(path):
         os.remove(path)
