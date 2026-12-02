@@ -14,7 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.models import (
-    CompOff, Department, Designation, Employee, Holiday, LeaveQuota, LeaveRequest,
+    Department, Designation, Employee, Holiday, LeaveQuota, LeaveRequest,
     LeaveType, Location, OnDutyRequest, PunchLog, Regularization, Shift,
     ShiftRoster,
 )
@@ -181,11 +181,6 @@ def create_sample_db(url: str = "sqlite://"):
             new_check_in="09:05", new_check_out="18:00", new_status="present",
             reason="Biometric out punch missed", status="approved",
             decided_at=datetime(2026, 10, 9, 11, 0),
-        ))
-
-        db.add(CompOff(
-            employee_id=employees["SMP005"].id, work_date=date(2026, 10, 11),
-            days=0.5, reason="Weekly off project support", status="approved",
         ))
 
         db.commit()

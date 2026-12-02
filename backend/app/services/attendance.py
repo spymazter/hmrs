@@ -24,7 +24,6 @@ STATUS_MAP = {
     "holiday": "holiday",
     "leave": "leave",
     "od": "od",
-    "comp_off": "week_off",
     "missed_punch": "half_day",
 }
 

@@ -548,17 +548,6 @@ class RestrictedHoliday(Base):
     created_at = Column(DateTime, default=datetime.now)
 
 
-class CompOffAccrualState(Base):
-    """Cumulative extra hours that have not yet become a full comp-off day."""
-    __tablename__ = "comp_off_accrual_states"
-    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), primary_key=True)
-    extra_hours_balance = Column(Float, default=0)
-    last_accrual_date = Column(Date)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
-
-    employee = relationship("Employee")
-
-
 class Holiday(Base):
     __tablename__ = "holidays"
     id = Column(Integer, primary_key=True)
@@ -592,28 +581,6 @@ class OnDutyRequest(Base):
     approved_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     created_at = Column(DateTime, default=datetime.now)
     employee = relationship("Employee")
-
-
-class CompOff(Base):
-    """Compensatory off earned from extra hours or granted manually."""
-    __tablename__ = "comp_offs"
-    id = Column(Integer, primary_key=True)
-    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
-    work_date = Column(Date, nullable=False)
-    expiry_date = Column(Date)
-    days = Column(Float, default=1.0)
-    reason = Column(Text)
-    status = Column(String(20), default="approved")  # pending / approved / used / expired
-    approved_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
-    source = Column(String(30), default="manual")  # manual / auto_9h
-    rule = Column(String(80), default="manual")
-    extra_hours = Column(Float, default=0)
-    extra_hours_balance = Column(Float, default=0)
-    created_at = Column(DateTime, default=datetime.now)
-    employee = relationship("Employee")
-    __table_args__ = (
-        UniqueConstraint("employee_id", "work_date", "source", name="uq_comp_off_source_date"),
-    )
 
 
 class Regularization(Base):

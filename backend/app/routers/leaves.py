@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.auth import can, is_admin, require
 from app.database import get_db
 from app.models import (
-    CompOff, Employee, Holiday, LeaveQuota, LeaveRequest, LeaveType, RestrictedHoliday, User,
+    Employee, Holiday, LeaveQuota, LeaveRequest, LeaveType, RestrictedHoliday, User,
 )
 from app.schemas import (
     HolidayListItem, LeaveBalanceOut, LeaveQuotaIn, LeaveQuotaOut, LeaveRejectIn,
@@ -19,7 +19,6 @@ from app.schemas import (
     RestrictedHolidayOut,
 )
 from app.services.attendance import recompute_records, refresh_holiday_reports
-from app.services.comp_off import balance_for, accrued_rows
 from app.services.leave_workflow import (
     can_apply_for, code_for, leave_balances, leave_type_by_code, log_action,
     manager_approve, final_approve, reject_leave, validate_application,
@@ -606,29 +605,6 @@ def recompute_holiday_list(
     if year < 2000 or year > 2100:
         raise HTTPException(400, "Invalid year")
     return refresh_holiday_reports(db, year)
-
-
-@router.get("/comp-offs")
-def list_comp_offs(
-    employee_id: int | None = None,
-    db: Session = Depends(get_db),
-    user: User = Depends(require("leave.view", "self.portal")),
-):
-    if employee_id is None:
-        employee_id = user.employee_id
-    if employee_id:
-        _visible(db, user, employee_id)
-    rows = accrued_rows(db, employee_id)
-    return [{
-        "id": row.id,
-        "employee_id": row.employee_id,
-        "work_date": row.work_date,
-        "days": row.days,
-        "status": row.status,
-        "source": row.source,
-        "reason": row.reason,
-        "balance": balance_for(db, row.employee_id),
-    } for row in rows[:500]]
 
 
 @router.post("/requests/{leave_id}/manager-approve", response_model=LeaveRequestOut)

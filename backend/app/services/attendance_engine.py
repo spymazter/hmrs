@@ -1,9 +1,8 @@
 """Centralized Time & Attendance calculation engine.
 
 This module is deliberately independent of report formatters.  It converts raw
-biometric punches plus leave/OD/comp-off/regularization data into clean daily
-results used by both the standard attendance records and the advanced report
-suite.
+biometric punches plus leave/OD/regularization data into clean daily results
+used by both the standard attendance records and the advanced report suite.
 
 Supported rules:
   * First-In/Last-Out or strict alternating in/out pairs
@@ -12,7 +11,7 @@ Supported rules:
   * shift groups assigned directly or by employee designation
   * late-in / early-out grace, half-day and full-day thresholds
   * pre/post shift, weekly-off and holiday OT with threshold + rounding
-  * leave, on-duty, comp-off and approved manual regularization overlay
+  * leave, on-duty and approved manual regularization overlay
   * optional sandwich rule for WO/HL between two absent working days
 """
 
@@ -28,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import (
-    AppSetting, CompOff, Employee, Holiday, LeaveRequest, OnDutyRequest,
+    AppSetting, Employee, Holiday, LeaveRequest, OnDutyRequest,
     PunchLog, Regularization, Shift, ShiftGroup, ShiftRoster,
 )
 from app.utils import round2
@@ -55,7 +54,6 @@ def _default_config() -> dict:
         "ot_multiplier": settings.OT_MULTIPLIER,
         "holiday_ot_multiplier": settings.HOLIDAY_OT_MULTIPLIER,
         "weekoff_ot_multiplier": settings.WEEKOFF_OT_MULTIPLIER,
-        "comp_off_hours_per_day": settings.COMP_OFF_HOURS_PER_DAY,
         "sandwich_rule": settings.SANDWICH_RULE,
         "continuous_absence_days": settings.CONTINUOUS_ABSENCE_DAYS,
         "late_penalty_instances": settings.LATE_PENALTY_INSTANCES,
@@ -75,7 +73,6 @@ class EngineConfig:
     ot_multiplier: float = 1.5
     holiday_ot_multiplier: float = 2.0
     weekoff_ot_multiplier: float = 2.0
-    comp_off_hours_per_day: float = 8.0
     sandwich_rule: bool = False
     continuous_absence_days: int = 3
     late_penalty_instances: int = 3
@@ -237,7 +234,6 @@ class DayCalculation:
     holiday_ot_hours: float = 0.0
     weekoff_ot_hours: float = 0.0
     ot_multiplier: float = 1.0
-    comp_off_earned: float = 0.0
     status: str = "absent"
     status_code: str = "A"
     leave_type: str = ""
@@ -308,7 +304,6 @@ class AttendanceData:
         }
         self.leaves = self._load_leaves(start, end, ids)
         self.ods = self._load_approved(OnDutyRequest, start, end, ids)
-        self.comp_offs = self._load_compoffs(start, end, ids)
         self.regularizations = self._load_regularizations(start, end, ids)
         self.rosters = self._load_rosters(start, end, ids)
         self.rotation_shifts = {
@@ -431,28 +426,6 @@ class AttendanceData:
             while day <= row.to_date:
                 result[(row.employee_id, day)] = row
                 day += timedelta(days=1)
-        return result
-
-    def _load_compoffs(self, start: date, end: date, employee_ids: list[int]) -> dict[tuple[int, date], CompOff]:
-        result: dict[tuple[int, date], CompOff] = {}
-        if not employee_ids:
-            return result
-        rows = (
-            self.db.query(CompOff)
-            .filter(
-                CompOff.status == "approved",
-                CompOff.employee_id.in_(employee_ids),
-                CompOff.work_date >= start,
-                CompOff.work_date <= end,
-                (CompOff.days or 0) > 0,
-            )
-            .order_by(CompOff.days.desc())
-            .all()
-        )
-        for row in rows:
-            # Manual and automatic rows may share a work date; keep the largest
-            # balance for status calculation. Zero-day ledger rows are ignored.
-            result.setdefault((row.employee_id, row.work_date), row)
         return result
 
     def _load_regularizations(self, start: date, end: date, employee_ids: list[int]) -> dict[tuple[int, date], Regularization]:
@@ -1032,7 +1005,6 @@ class AttendanceEngine:
 
         leave = data.leaves.get((employee.id, day))
         od = data.ods.get((employee.id, day))
-        comp_off = data.comp_offs.get((employee.id, day))
         regularization = data.regularizations.get((employee.id, day))
         holiday = data.holidays.get(day)
         week_offs = set(shift.week_off_days or []) if shift else {5}
@@ -1052,7 +1024,6 @@ class AttendanceEngine:
         post_shift_ot = 0.0
         holiday_ot = 0.0
         weekoff_ot = 0.0
-        comp_off_earned = 0.0
 
         if regularization:
             manual_in = _parse_clock(regularization.new_check_in, day)
@@ -1080,12 +1051,8 @@ class AttendanceEngine:
             status, status_code = "holiday", "HL"
             remarks = "Holiday: " + holiday
         elif is_week_off:
-            # A comp-off *earned* on a weekly off does not replace the WO status.
             status, status_code = "week_off", "WO"
             remarks = "Weekly off worked" if normalized else "Weekly off"
-        elif comp_off:
-            status, status_code = "comp_off", "CO"
-            remarks = remarks or "Compensatory off"
         elif not normalized:
             status, status_code = "absent", "A"
         elif net_hours >= full_hours or net_hours >= target_hours:
@@ -1098,11 +1065,11 @@ class AttendanceEngine:
         else:
             status, status_code = "half_day", "HD"
 
-        if regularization and regularization.new_status and status not in ("od", "leave", "comp_off"):
+        if regularization and regularization.new_status and status not in ("od", "leave"):
             status = regularization.new_status.lower().replace(" ", "_")
             status_code = {
                 "present": "P", "half_day": "HD", "absent": "A", "missed_punch": "MIS",
-                "week_off": "WO", "holiday": "HL", "comp_off": "CO",
+                "week_off": "WO", "holiday": "HL",
             }.get(status, status_code)
 
         # Overtime is only earned when punches exist and the day is not leave/OD.
@@ -1122,9 +1089,6 @@ class AttendanceEngine:
                 pre_shift_ot = pre_hours
                 post_shift_ot = post_hours
                 regular_ot = round2(pre_hours + post_hours)
-            if is_week_off or is_holiday:
-                earned_hours = holiday_ot if is_holiday else weekoff_ot
-                comp_off_earned = round(min(1.0, earned_hours / cfg.comp_off_hours_per_day), 2) if cfg.comp_off_hours_per_day else 0.0
 
         if late_by and status in ("present", "half_day"):
             remarks = (remarks + "; " if remarks else "") + f"Late by {late_by} min"
@@ -1176,7 +1140,6 @@ class AttendanceEngine:
             holiday_ot_hours=holiday_ot,
             weekoff_ot_hours=weekoff_ot,
             ot_multiplier=ot_multiplier,
-            comp_off_earned=comp_off_earned,
             status=status,
             status_code=status_code,
             leave_type=leave_type,
@@ -1201,7 +1164,7 @@ class AttendanceEngine:
         for calc in calculations:
             by_employee.setdefault(calc.employee_id, []).append(calc)
         absent_states = {"absent", "missed_punch", "LWP"}
-        intervening = {"week_off", "holiday", "comp_off"}
+        intervening = {"week_off", "holiday"}
         for items in by_employee.values():
             items.sort(key=lambda c: c.date)
             for index, calc in enumerate(items):

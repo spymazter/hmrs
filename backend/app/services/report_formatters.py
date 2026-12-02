@@ -25,7 +25,7 @@ STATUS_FILLS = {
     "HD": "FEF3C7", "half_day": "FEF3C7", "MIS": "FEF3C7", "missed_punch": "FEF3C7",
     "A": "FEE2E2", "absent": "FEE2E2",
     "L": "DBEAFE", "CL": "DBEAFE", "SL": "DBEAFE", "EL": "DBEAFE", "LWP": "FEE2E2",
-    "OD": "E0E7FF", "CO": "E0E7FF",
+    "OD": "E0E7FF",
     "WO": "F1F5F9", "week_off": "F1F5F9",
     "HL": "F3E8FF", "holiday": "F3E8FF",
 }

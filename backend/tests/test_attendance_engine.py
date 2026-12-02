@@ -225,7 +225,7 @@ def test_leave_od_and_regularization_overlay():
         db.close()
 
 
-def test_holiday_and_weekoff_ot_with_comp_off():
+def test_holiday_and_weekoff_ot():
     engine_db, Session = sample_db()
     db = Session()
     try:
@@ -236,7 +236,6 @@ def test_holiday_and_weekoff_ot_with_comp_off():
         assert holiday.holiday_ot_hours > 0
         assert weekoff.status_code == "WO"
         assert weekoff.weekoff_ot_hours == 4.0
-        assert weekoff.comp_off_earned == 0.5
     finally:
         db.close()
 

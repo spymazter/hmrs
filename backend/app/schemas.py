@@ -623,22 +623,6 @@ class RestrictedHolidayOut(ORMBase):
     is_active: bool = True
 
 
-class CompOffOut(ORMBase):
-    id: int
-    employee_id: int
-    employee_name: Optional[str] = None
-    employee_code: Optional[str] = None
-    work_date: date
-    days: float
-    status: str
-    source: str = "manual"
-    rule: Optional[str] = None
-    extra_hours: float = 0
-    extra_hours_balance: float = 0
-    reason: Optional[str] = None
-    expiry_date: Optional[date] = None
-
-
 class HolidayCreate(BaseModel):
     holiday_date: date
     name: str

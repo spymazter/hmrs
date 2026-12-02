@@ -12,7 +12,7 @@ const STATUS_COLORS = {
   P: '#16a34a', present: '#16a34a', HD: '#f59e0b', MIS: '#f59e0b',
   A: '#dc2626', absent: '#dc2626', CL: '#0ea5e9', SL: '#0ea5e9',
   EL: '#0ea5e9', LWP: '#dc2626', L: '#0ea5e9', OD: '#6366f1',
-  CO: '#6366f1', WO: '#94a3b8', HL: '#8b5cf6',
+  WO: '#94a3b8', HL: '#8b5cf6',
 }
 
 const firstOfMonth = () => `${todayStr().slice(0, 7)}-01`
@@ -286,7 +286,6 @@ export default function AdvancedReports() {
           <Field label="Normal OT multiplier"><input type="number" step="0.1" value={config.ot_multiplier} onChange={(e) => setConfig({ ...config, ot_multiplier: +e.target.value })} /></Field>
           <Field label="Holiday OT multiplier"><input type="number" step="0.1" value={config.holiday_ot_multiplier} onChange={(e) => setConfig({ ...config, holiday_ot_multiplier: +e.target.value })} /></Field>
           <Field label="Weekly-off OT multiplier"><input type="number" step="0.1" value={config.weekoff_ot_multiplier} onChange={(e) => setConfig({ ...config, weekoff_ot_multiplier: +e.target.value })} /></Field>
-          <Field label="Hours per comp-off day"><input type="number" step="0.5" value={config.comp_off_hours_per_day} onChange={(e) => setConfig({ ...config, comp_off_hours_per_day: +e.target.value })} /></Field>
           <Field label="Continuous absence alert (days)"><input type="number" min="1" value={config.continuous_absence_days} onChange={(e) => setConfig({ ...config, continuous_absence_days: +e.target.value })} /></Field>
           <Field label="Late instances per penalty"><input type="number" min="1" value={config.late_penalty_instances} onChange={(e) => setConfig({ ...config, late_penalty_instances: +e.target.value })} /></Field>
           <Field label="Penalty days"><input type="number" step="0.5" value={config.late_penalty_days} onChange={(e) => setConfig({ ...config, late_penalty_days: +e.target.value })} /></Field>

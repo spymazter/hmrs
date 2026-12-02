@@ -41,7 +41,6 @@ class Settings(BaseSettings):
     OT_MULTIPLIER: float = 1.5
     HOLIDAY_OT_MULTIPLIER: float = 2.0
     WEEKOFF_OT_MULTIPLIER: float = 2.0
-    COMP_OFF_HOURS_PER_DAY: float = 8.0
     SANDWICH_RULE: bool = False
     CONTINUOUS_ABSENCE_DAYS: int = 3
     LATE_PENALTY_INSTANCES: int = 3

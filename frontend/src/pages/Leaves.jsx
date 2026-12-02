@@ -29,7 +29,6 @@ export default function Leaves() {
   const [balanceRefresh, setBalanceRefresh] = useState(0)
   const [quotas, setQuotas] = useState([])
   const [holidayList, setHolidayList] = useState([])
-  const [compOffs, setCompOffs] = useState([])
   const [year, setYear] = useState(currentYear)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -43,7 +42,6 @@ export default function Leaves() {
   const [form, setForm] = useState({ employee_id: user?.employee_id || '', leave_type_id: '', from_date: todayStr(), to_date: todayStr(), reason: '', is_full_day: true, restricted_holiday_id: '' })
   const [quotaForm, setQuotaForm] = useState({ employee_id: '', leave_type_id: '', days: '' })
   const [rhForm, setRhForm] = useState({ holiday_date: '', name: '', reason: '' })
-  const [accrual, setAccrual] = useState({ start_date: `${currentYear}-01-01`, end_date: todayStr() })
 
   const load = () => {
     api.get('/leaves/requests').then((r) => setRows(r.data)).catch((e) => setError(errorMessage(e)))
@@ -55,7 +53,6 @@ export default function Leaves() {
       api.get(`/leaves/quotas?year=${year}`).then((r) => setQuotas(r.data)).catch(() => {})
     }
     api.get(`/leaves/holiday-list?year=${year}`).then((r) => setHolidayList(r.data)).catch(() => {})
-    api.get('/leaves/comp-offs').then((r) => setCompOffs(r.data)).catch(() => {})
     if (has('employee.view')) api.get('/employees?limit=500').then((r) => setEmployees(r.data.items)).catch(() => {})
   }
 
@@ -195,11 +192,6 @@ export default function Leaves() {
     )
   }
 
-  const accrue = () => report(
-    api.post('/attendance/advanced/comp-offs/accrue', accrual),
-    'Comp off accrual completed',
-  )
-
   const downloadTemplate = async (path, name) => {
     try {
       const response = await api.get(path, { responseType: 'blob' })
@@ -210,7 +202,6 @@ export default function Leaves() {
     } catch (err) { setError(errorMessage(err)) }
   }
 
-  const compBalance = compOffs[0]?.balance
   const employeeOptions = employees.map((e) => ({ value: e.id, label: `${e.employee_code} — ${e.full_name || `${e.first_name} ${e.last_name}`}` }))
   const typeOptions = types.map((t) => ({ value: t.id, label: `${t.code ? `${t.code} — ` : ''}${t.name}` }))
   const holidayOptions = holidayList
@@ -234,7 +225,7 @@ export default function Leaves() {
         actions={<button className="btn btn-primary" onClick={() => setModal(true)}><Plus size={15} /> Apply leave</button>} />
       <Notice type="error">{error}</Notice><Notice type="success">{notice}</Notice>
 
-      <div className="grid grid-2" style={{ marginBottom: 16 }}>
+      <div style={{ marginBottom: 16 }}>
         <Card
           title={canBrowseBalances ? 'Employee leave balances' : 'My leave balances'}
           subtitle={canBrowseBalances
@@ -283,22 +274,6 @@ export default function Leaves() {
               </div>
             </>
           )}
-        </Card>
-        <Card title="Compensatory off" subtitle="1 day for every 9 extra hours worked"
-          actions={<Badge status="info">{compBalance ? `${compBalance.earned_days} days earned` : 'No auto accrual yet'}</Badge>}>
-          <div className="form-grid" style={{ marginBottom: 12 }}>
-            <Field label="From"><input type="date" value={accrual.start_date} onChange={(e) => setAccrual({ ...accrual, start_date: e.target.value })} /></Field>
-            <Field label="To"><input type="date" value={accrual.end_date} onChange={(e) => setAccrual({ ...accrual, end_date: e.target.value })} /></Field>
-            <div style={{ gridColumn: '1 / -1' }}>
-              <button className="btn btn-primary" disabled={!isHR} onClick={accrue}><ShieldCheck size={15} /> Accrue from attendance</button>
-            </div>
-          </div>
-          <DataTable rows={compOffs.slice(0, 8)} emptyText="No auto-accrued comp off yet" columns={[
-            { label: 'Employee', render: (r) => r.employee_id },
-            { label: 'Work date', render: (r) => r.work_date },
-            { label: 'Days', render: (r) => <span className="strong">{r.days}</span> },
-            { label: 'Source', render: (r) => <Badge status="info">{r.source}</Badge> },
-          ]} />
         </Card>
       </div>
 

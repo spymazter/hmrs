@@ -20,9 +20,9 @@ def _payload(db, report_id):
     return build_report(db, report_id, START, END, EngineFilters())
 
 
-def test_all_twenty_reports_are_registered():
-    assert len(REPORT_MAP) == 20
-    assert len(report_metadata()) == 20
+def test_all_nineteen_reports_are_registered():
+    assert len(REPORT_MAP) == 19
+    assert len(report_metadata()) == 19
     advanced = [r for r in report_metadata() if r["category"] == "Attendance Advanced reports"]
     assert [r["name"] for r in advanced] == [
         "Late punch", "Late arrivals", "Early departure", "Missed Punches", "Lunch Break",
@@ -208,9 +208,6 @@ def test_exception_reports_detect_cases():
 
         continuous = _payload(db, "continuous_absence")
         assert any(r["employee_code"] == "SMP006" and r["consecutive_days"] >= 3 for r in continuous["rows"])
-
-        ot = _payload(db, "ot_compoff")
-        assert any(r["employee_code"] == "SMP005" and r["weekoff_ot_hours"] == 4.0 for r in ot["rows"])
 
         deviations = _payload(db, "shift_deviation")
         assert any(r["employee_code"] == "SMP005" for r in deviations["rows"])

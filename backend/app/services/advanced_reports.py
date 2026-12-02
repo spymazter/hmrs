@@ -39,7 +39,6 @@ MUSTER_STATUS_LEGEND = {
     "EL": "Earned leave",
     "LWP": "Leave without pay",
     "OD": "On duty",
-    "CO": "Compensatory off",
     "—": "Before joining date / no record",
 }
 
@@ -241,7 +240,7 @@ def _live_headcount(ctx: ReportContext):
             state = "Currently in"
         elif calc.last_out:
             state = "Punched out"
-        elif calc.status in ("week_off", "holiday", "comp_off"):
+        elif calc.status in ("week_off", "holiday"):
             state = calc.status.replace("_", " ").title()
         else:
             state = "Yet to arrive"
@@ -286,7 +285,7 @@ def _monthly_summary(ctx: ReportContext):
             "designation": calcs[0].designation,
             "location": calcs[0].location,
             "calendar_days": len(calcs),
-            "working_days": sum(1 for c in calcs if c.status not in ("week_off", "holiday", "comp_off")),
+            "working_days": sum(1 for c in calcs if c.status not in ("week_off", "holiday")),
             "present_days": sum(1 for c in calcs if c.status == "present") + 0.5 * sum(1 for c in calcs if c.status == "half_day"),
             "half_days": sum(1 for c in calcs if c.status == "half_day"),
             "paid_leaves": sum(1 for c in calcs if c.status == "leave" and c.leave_paid),
@@ -299,12 +298,11 @@ def _monthly_summary(ctx: ReportContext):
             "late_minutes": sum(c.late_by for c in calcs),
             "regular_ot_hours": round2(sum(c.regular_ot_hours for c in calcs)),
             "holiday_ot_hours": round2(sum(c.holiday_ot_hours + c.weekoff_ot_hours for c in calcs)),
-            "comp_off_earned": round2(sum(c.comp_off_earned for c in calcs)),
         }
         row["total_ot_hours"] = round2(row["regular_ot_hours"] + row["holiday_ot_hours"])
         row["final_payable_days"] = round2(
             row["present_days"] + row["paid_leaves"] + row["week_offs"]
-            + row["holidays"] + row["od_days"] + row["comp_off_earned"]
+            + row["holidays"] + row["od_days"]
         )
         rows.append(row)
     return rows, None
@@ -411,20 +409,6 @@ def _muster_roll(ctx: ReportContext):
                 row[key] = lookup[day].status_code if day in lookup else "—"
         rows.append(row)
     return rows, None, columns
-
-
-def _ot_compoff(ctx: ReportContext):
-    rows = []
-    for calc in ctx.calculations:
-        eligible = round2(
-            calc.regular_ot_hours + calc.holiday_ot_hours + calc.weekoff_ot_hours
-        )
-        if eligible <= 0 and calc.comp_off_earned <= 0:
-            continue
-        row = _base(calc)
-        row["eligible_ot_hours"] = eligible
-        rows.append(row)
-    return rows, None
 
 
 # ---------------------------------------------------------------------------
@@ -886,7 +870,7 @@ REPORTS: list[ReportDefinition] = [
          ("absent_days", "Absent"), ("week_offs", "Week offs"), ("holidays", "Holidays"),
          ("od_days", "OD days"), ("late_count", "Late count"), ("late_minutes", "Late minutes"),
          ("regular_ot_hours", "Regular OT"), ("holiday_ot_hours", "Holiday/WO OT"),
-         ("total_ot_hours", "Total OT"), ("comp_off_earned", "Comp offs"),
+         ("total_ot_hours", "Total OT"),
          ("final_payable_days", "Payable days")],
         _monthly_summary,
     ),
@@ -906,17 +890,6 @@ REPORTS: list[ReportDefinition] = [
         "Form-compliant matrix with a daily status code per calendar day.",
         [], _muster_roll, "First 31 days of the selected range are shown in the matrix.",
         MUSTER_STATUS_LEGEND,
-    ),
-    ReportDefinition(
-        "ot_compoff", "OT & Comp-Off Register", "Monthly & payroll",
-        "Eligible OT by day with multipliers and compensatory off earned.",
-        [("date", "Date"), ("employee_code", "Emp code"), ("employee_name", "Name"),
-         ("department", "Department"), ("shift", "Shift"), ("regular_ot_hours", "Regular OT"),
-         ("pre_shift_ot_hours", "Pre-shift OT"), ("post_shift_ot_hours", "Post-shift OT"),
-         ("holiday_ot_hours", "Holiday OT"), ("weekoff_ot_hours", "WO OT"),
-         ("ot_multiplier", "Multiplier"), ("comp_off_earned", "Comp off earned"),
-         ("eligible_ot_hours", "Eligible hours"), ("remarks", "Remarks")],
-        _ot_compoff,
     ),
     ReportDefinition(
         "late_early", "Late Coming & Early Going", "Exception & compliance",

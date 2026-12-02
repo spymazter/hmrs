@@ -9,13 +9,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user, require, scoped_employee_ids
 from app.database import get_db
 from app.models import (
-    CompOff, Department, Designation, Employee, Location,
+    Department, Designation, Employee, Location,
     OnDutyRequest, Regularization, Shift, User,
 )
 from app.services.advanced_reports import REPORT_MAP, build_report, report_metadata
@@ -23,7 +23,6 @@ from app.services.attendance import recompute_records
 from app.services.attendance_engine import (
     EngineFilters, get_engine_config, save_engine_config,
 )
-from app.services.comp_off import accrue_comp_offs, balance_for
 from app.services.report_formatters import (
     to_csv_bytes, to_json_bytes, to_pdf_bytes, to_xlsx_bytes,
 )
@@ -49,7 +48,6 @@ class EngineConfigIn(BaseModel):
     ot_multiplier: Optional[float] = None
     holiday_ot_multiplier: Optional[float] = None
     weekoff_ot_multiplier: Optional[float] = None
-    comp_off_hours_per_day: Optional[float] = None
     sandwich_rule: Optional[bool] = None
     continuous_absence_days: Optional[int] = None
     late_penalty_instances: Optional[int] = None
@@ -71,14 +69,6 @@ class OnDutyIn(BaseModel):
     from_date: str
     to_date: str
     reason: str
-
-
-class CompOffIn(BaseModel):
-    employee_id: int
-    work_date: str
-    days: float = 1.0
-    reason: Optional[str] = None
-    expiry_date: Optional[str] = None
 
 
 def _filters(
@@ -310,80 +300,4 @@ def create_on_duty(
     db.commit()
     db.refresh(item)
     recompute_records(db, start, end, payload.employee_id)
-    return item
-
-
-class CompOffAccrueIn(BaseModel):
-    start_date: str = Field(validation_alias=AliasChoices("start_date", "from_date"))
-    end_date: str = Field(validation_alias=AliasChoices("end_date", "to_date"))
-    force: bool = False
-
-
-@router.get("/comp-offs")
-def list_comp_offs(
-    db: Session = Depends(get_db),
-    user: User = Depends(require("report.view", "attendance.view")),
-):
-    query = db.query(CompOff)
-    employee_ids = scoped_employee_ids(db, user)
-    if employee_ids is not None:
-        query = query.filter(CompOff.employee_id.in_(employee_ids))
-    return query.order_by(CompOff.work_date.desc()).limit(1000).all()
-
-
-@router.post("/comp-offs/accrue")
-def accrue_compoffs(
-    payload: CompOffAccrueIn,
-    db: Session = Depends(get_db),
-    user=Depends(require("attendance.manage")),
-):
-    start = parse_date(payload.start_date)
-    end = parse_date(payload.end_date)
-    if not start or not end or start > end:
-        raise HTTPException(400, "Invalid comp-off accrual date range")
-    try:
-        return accrue_comp_offs(db, start, end, user_id=user.id, force=payload.force)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-
-
-@router.get("/comp-offs/balance")
-def comp_off_balance(
-    employee_id: int | None = None,
-    db: Session = Depends(get_db),
-    user=Depends(require("report.view", "attendance.view", "self.portal")),
-):
-    if employee_id is None:
-        employee_id = user.employee_id
-    if not employee_id:
-        raise HTTPException(400, "employee_id is required")
-    employee_ids = scoped_employee_ids(db, user)
-    if employee_ids is not None and employee_id not in employee_ids:
-        raise HTTPException(403, "You can only view balance for your team")
-    return balance_for(db, employee_id)
-
-
-@router.post("/comp-offs", status_code=201)
-def create_comp_off(
-    payload: CompOffIn,
-    db: Session = Depends(get_db),
-    user=Depends(require("attendance.manage")),
-):
-    work_date = parse_date(payload.work_date)
-    if not work_date:
-        raise HTTPException(400, "Invalid work_date")
-    existing = db.query(CompOff).filter_by(
-        employee_id=payload.employee_id, work_date=work_date, source="manual"
-    ).first()
-    if existing:
-        raise HTTPException(400, "Comp-off already exists for this employee and date")
-    item = CompOff(
-        employee_id=payload.employee_id, work_date=work_date, days=payload.days,
-        reason=payload.reason, status="approved", approved_by=user.id,
-        expiry_date=parse_date(payload.expiry_date),
-    )
-    db.add(item)
-    db.commit()
-    db.refresh(item)
-    recompute_records(db, work_date, work_date, payload.employee_id)
     return item

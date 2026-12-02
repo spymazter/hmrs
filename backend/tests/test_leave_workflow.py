@@ -10,14 +10,13 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.models import (
-    AttendanceRecord, CompOff, Employee, LeaveRequest, LeaveType, PayrollPeriod,
+    AttendanceRecord, Employee, LeaveRequest, LeaveType, PayrollPeriod,
     PunchLog, Role, SalaryStructure, Shift, User,
 )
 from app.routers import leaves as leaves_router, master as master_router
 from app.schemas import (
     LeaveQuotaIn, LeaveRequestCreate, LeaveVerifyIn, RestrictedHolidayIn,
 )
-from app.services.comp_off import accrue_comp_offs
 from app.services.leave_workflow import leave_balances
 from app.services.payroll import process_payroll
 from conftest import sample_db
@@ -201,44 +200,6 @@ def test_rh_list_limits_two_days_per_year():
         _apply(db, admin, employee, rh_type, second.holiday_date, second.holiday_date, rh_id=second.id)
         with pytest.raises(HTTPException, match="Only 2 restricted holidays"):
             _apply(db, admin, employee, rh_type, date(2026, 11, 13), date(2026, 11, 13), rh_id=first.id)
-    finally:
-        db.close()
-
-
-def test_comp_off_accrues_one_day_per_nine_extra_hours_idempotently():
-    _, Session = sample_db()
-    db = Session()
-    try:
-        general = db.query(Shift).filter(Shift.name == "General").first()
-        employee = _employee(db, "CO001", "9041", general)
-        work_date = date(2026, 10, 9)
-        db.add_all([
-            PunchLog(
-                employee_id=employee.id, device_user_id=employee.device_user_id,
-                punch_time=datetime.combine(work_date, time(0)), punch_type="in",
-                source="device",
-            ),
-            PunchLog(
-                employee_id=employee.id, device_user_id=employee.device_user_id,
-                punch_time=datetime.combine(work_date, time(18)), punch_type="out",
-                source="device",
-            ),
-        ])
-        db.commit()
-
-        result = accrue_comp_offs(db, work_date, work_date, force=True)
-        assert result["earned_days"] >= 1
-        rows = db.query(CompOff).filter(
-            CompOff.employee_id == employee.id, CompOff.source == "auto_9h"
-        ).all()
-        assert len(rows) == 1
-        assert rows[0].days == 1
-
-        again = accrue_comp_offs(db, work_date, work_date)
-        assert again["earned_days"] == 0
-        assert db.query(CompOff).filter(
-            CompOff.employee_id == employee.id, CompOff.source == "auto_9h"
-        ).count() == 1
     finally:
         db.close()
 

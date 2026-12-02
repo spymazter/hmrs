@@ -99,12 +99,6 @@ _COLUMN_MIGRATIONS = {
         "is_full_day": "BOOLEAN DEFAULT 1",
         "restricted_holiday_id": "INTEGER",
     },
-    "comp_offs": {
-        "source": "VARCHAR(30) DEFAULT 'manual'",
-        "rule": "VARCHAR(80)",
-        "extra_hours": "FLOAT DEFAULT 0",
-        "extra_hours_balance": "FLOAT DEFAULT 0",
-    },
     "payslips": {
         "lop_days": "FLOAT DEFAULT 0",
         "lop_amount": "FLOAT DEFAULT 0",
@@ -256,15 +250,6 @@ def _create_leave_tables() -> None:
         )
         """,
         "CREATE INDEX IF NOT EXISTS ix_restricted_holidays_year ON restricted_holidays (year)",
-        """
-        CREATE TABLE IF NOT EXISTS comp_off_accrual_states (
-            employee_id INTEGER PRIMARY KEY,
-            extra_hours_balance FLOAT DEFAULT 0,
-            last_accrual_date DATE,
-            updated_at DATETIME,
-            FOREIGN KEY(employee_id) REFERENCES employees(id) ON DELETE CASCADE
-        )
-        """,
     ]
     with engine.begin() as connection:
         for statement in statements:
@@ -399,74 +384,6 @@ def _link_demo_manager_user() -> None:
                 "UPDATE users SET employee_id = :manager_id "
                 "WHERE lower(trim(username)) = 'manager' AND employee_id IS NULL"
             ), {"manager_id": manager.id})
-    _set_marker(key, date.today().isoformat())
-
-
-def _migrate_comp_off_sources() -> None:
-    """Allow manual and automatic comp-offs to coexist for the same work date."""
-    key = "comp_off_source_v1"
-    if _has_marker(key):
-        return
-    inspector = inspect(engine)
-    columns = {column["name"] for column in inspector.get_columns("comp_offs")}
-    old_unique = False
-    for constraint in inspector.get_unique_constraints("comp_offs"):
-        names = {str(name).lower() for name in (constraint.get("column_names") or [])}
-        if names == {"employee_id", "work_date"}:
-            old_unique = True
-    for index in inspector.get_indexes("comp_offs"):
-        names = {str(name).lower() for name in (index.get("column_names") or [])}
-        if names == {"employee_id", "work_date"} and index.get("unique"):
-            old_unique = True
-
-    statements = []
-    if old_unique:
-        statements += [
-            """
-            CREATE TABLE comp_offs_new (
-                id INTEGER PRIMARY KEY,
-                employee_id INTEGER NOT NULL,
-                work_date DATE NOT NULL,
-                expiry_date DATE,
-                days FLOAT DEFAULT 1,
-                reason TEXT,
-                status VARCHAR(20) DEFAULT 'approved',
-                approved_by INTEGER,
-                source VARCHAR(30) DEFAULT 'manual',
-                rule VARCHAR(80),
-                extra_hours FLOAT DEFAULT 0,
-                extra_hours_balance FLOAT DEFAULT 0,
-                created_at DATETIME,
-                CONSTRAINT uq_comp_off_source_date UNIQUE (employee_id, work_date, source),
-                FOREIGN KEY(employee_id) REFERENCES employees(id) ON DELETE CASCADE,
-                FOREIGN KEY(approved_by) REFERENCES users(id) ON DELETE SET NULL
-            )
-            """,
-            f"""
-            INSERT INTO comp_offs_new
-                (id, employee_id, work_date, expiry_date, days, reason, status,
-                 approved_by, source, rule, extra_hours, extra_hours_balance, created_at)
-            SELECT id, employee_id, work_date, expiry_date, days, reason, status,
-                   approved_by,
-                   {'''(COALESCE(source, 'manual'))''' if 'source' in columns else "'manual'"},
-                   {'''rule''' if 'rule' in columns else 'NULL'},
-                   {'''COALESCE(extra_hours, 0)''' if 'extra_hours' in columns else '0'},
-                   {'''COALESCE(extra_hours_balance, 0)''' if 'extra_hours_balance' in columns else '0'},
-                   created_at
-            FROM comp_offs
-            """,
-            "DROP TABLE comp_offs",
-            "ALTER TABLE comp_offs_new RENAME TO comp_offs",
-            "CREATE INDEX IF NOT EXISTS ix_comp_off_employee_id ON comp_offs (employee_id)",
-        ]
-    else:
-        statements.append(
-            "CREATE UNIQUE INDEX IF NOT EXISTS ix_comp_off_source_date "
-            "ON comp_offs (employee_id, work_date, source)"
-        )
-    with engine.begin() as connection:
-        for statement in statements:
-            connection.execute(text(statement))
     _set_marker(key, date.today().isoformat())
 
 
@@ -605,7 +522,6 @@ def run_migrations() -> None:
     _grant_leave_permissions()
     _link_demo_manager()
     _link_demo_manager_user()
-    _migrate_comp_off_sources()
     _normalize_shift_group_designations()
 
 
