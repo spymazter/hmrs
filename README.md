@@ -113,7 +113,7 @@ If the device is unreachable in `live` mode, the Devices page shows the connecti
 - **Searchable dropdowns** — every employee, department, period and status picker can be filtered by typing; no long native select lists.
 - **KPI drill-down** — clicking **Active employees**, **Present today** or **Absent today** on the dashboard opens the matching filtered employee/attendance view.
 - **Payroll** — salary structures (earnings, PF, ESI, professional tax, income tax), monthly payroll periods, prorated processing from attendance, salary slip generation and printable **PDF payslips**.
-- **Leave management** — leave types, applications, approvals, integration with attendance and payroll (paid leave days).
+- **Leave management** — leave types, applications, approvals, Admin/HR employee balance lookup with the latest application date, integration with attendance and payroll (paid leave days).
 - **Employee portal** — own profile (including DOB and nominee details), KYC uploads, attendance, leave applications and salary slips.
 - **Audit-friendly** — raw punches are kept alongside computed records so recomputation is safe.
 

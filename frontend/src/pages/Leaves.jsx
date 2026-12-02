@@ -6,6 +6,13 @@ import { Badge, Card, DataTable, Field, Modal, Notice, PageHead, SearchableSelec
 
 const currentYear = new Date().getFullYear()
 
+function formatDateTime(value) {
+  if (!value) return '—'
+  return new Date(value).toLocaleString(undefined, {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  })
+}
+
 export default function Leaves() {
   const { user, has } = useAuth()
   const isHR = has('leave.verify') || has('leave.quota.manage') || user?.is_admin
@@ -16,6 +23,10 @@ export default function Leaves() {
   const [types, setTypes] = useState([])
   const [employees, setEmployees] = useState([])
   const [balances, setBalances] = useState([])
+  const [balanceEmployeeId, setBalanceEmployeeId] = useState(user?.employee_id || '')
+  const [balanceRequests, setBalanceRequests] = useState([])
+  const [balanceBusy, setBalanceBusy] = useState(false)
+  const [balanceRefresh, setBalanceRefresh] = useState(0)
   const [quotas, setQuotas] = useState([])
   const [holidayList, setHolidayList] = useState([])
   const [compOffs, setCompOffs] = useState([])
@@ -40,9 +51,6 @@ export default function Leaves() {
       setTypes(r.data)
       setForm((f) => ({ ...f, leave_type_id: f.leave_type_id || r.data[0]?.id || '' }))
     }).catch(() => {})
-    if (user?.employee_id) {
-      api.get(`/leaves/balances?year=${year}`).then((r) => setBalances(r.data)).catch(() => {})
-    }
     if (isHR) {
       api.get(`/leaves/quotas?year=${year}`).then((r) => setQuotas(r.data)).catch(() => {})
     }
@@ -53,12 +61,40 @@ export default function Leaves() {
 
   useEffect(() => { load() }, [year, user?.id])
 
+  useEffect(() => {
+    const employeeId = Number(balanceEmployeeId || user?.employee_id || 0)
+    if (!employeeId) {
+      setBalances([])
+      setBalanceRequests([])
+      return undefined
+    }
+    let active = true
+    setBalanceBusy(true)
+    Promise.all([
+      api.get(`/leaves/balances?year=${year}&employee_id=${employeeId}`),
+      api.get(`/leaves/requests?employee_id=${employeeId}`),
+    ]).then(([balanceResponse, requestResponse]) => {
+      if (!active) return
+      setBalances(balanceResponse.data)
+      setBalanceRequests(requestResponse.data)
+    }).catch((err) => {
+      if (!active) return
+      setBalances([])
+      setBalanceRequests([])
+      setError(errorMessage(err))
+    }).finally(() => {
+      if (active) setBalanceBusy(false)
+    })
+    return () => { active = false }
+  }, [year, balanceEmployeeId, user?.employee_id, user?.id, balanceRefresh])
+
   const report = async (promise, success) => {
     setError(''); setNotice('')
     try {
       const result = await promise
       setNotice(typeof success === 'function' ? success(result) : success)
       load()
+      setBalanceRefresh((value) => value + 1)
     } catch (err) { setError(errorMessage(err)) }
   }
 
@@ -180,6 +216,17 @@ export default function Leaves() {
   const holidayOptions = holidayList
     .filter((h) => h.type === 'RH')
     .map((h) => ({ value: h.id.replace('RH-', ''), label: `${h.holiday_date} — ${h.name}` }))
+  const canBrowseBalances = has('employee.view') && (isHR || isFinal)
+  const selectedBalanceEmployee = employees.find((e) => e.id === Number(balanceEmployeeId)) || null
+  const balanceEmployeeLabel = selectedBalanceEmployee
+    ? `${selectedBalanceEmployee.employee_code} — ${selectedBalanceEmployee.full_name || `${selectedBalanceEmployee.first_name} ${selectedBalanceEmployee.last_name}`.trim()}`
+    : balances[0] ? `${balances[0].employee_code} — ${balances[0].employee_name}` : ''
+  const lastApplication = balanceRequests.reduce((latest, request) => {
+    if (!latest) return request
+    const latestTime = new Date(latest.created_at || 0).getTime()
+    const requestTime = new Date(request.created_at || 0).getTime()
+    return requestTime > latestTime ? request : latest
+  }, null)
 
   return (
     <>
@@ -188,17 +235,54 @@ export default function Leaves() {
       <Notice type="error">{error}</Notice><Notice type="success">{notice}</Notice>
 
       <div className="grid grid-2" style={{ marginBottom: 16 }}>
-        <Card title="My leave balances" subtitle="Verified against HR yearly quotas" actions={
-          <div className="field-inline"><label>Year</label><input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 100 }} /></div>
-        }>
-          <DataTable rows={balances} emptyText="No balance data available" columns={[
-            { label: 'Leave', render: (r) => <span className="strong">{r.leave_type_code || r.leave_type_name}</span> },
-            { label: 'Quota', render: (r) => r.quota },
-            { label: 'Used', render: (r) => r.used },
-            { label: 'Pending', render: (r) => r.pending },
-            { label: 'Balance', render: (r) => <span className="strong">{r.remaining}</span> },
-            { label: 'Source', render: (r) => <Badge status={r.source === 'employee' ? 'approved' : 'info'}>{r.source}</Badge> },
-          ]} />
+        <Card
+          title={canBrowseBalances ? 'Employee leave balances' : 'My leave balances'}
+          subtitle={canBrowseBalances
+            ? 'Search by employee code or name to view balances and the latest application'
+            : 'Verified against HR yearly quotas'}
+          actions={
+            <div className="field-inline"><label>Year</label><input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 100 }} /></div>
+          }
+        >
+          {canBrowseBalances && (
+            <Field label="Employee" hint={balanceEmployeeLabel ? `Showing ${balanceEmployeeLabel}` : 'Search by code or name'}>
+              <SearchableSelect
+                value={balanceEmployeeId}
+                onChange={setBalanceEmployeeId}
+                options={employeeOptions}
+                placeholder="Search employee code or name"
+              />
+            </Field>
+          )}
+          {canBrowseBalances && !balanceEmployeeId ? (
+            <div className="muted" style={{ padding: '20px 0', textAlign: 'center' }}>
+              Select an employee to see their leave balances and last application.
+            </div>
+          ) : balanceBusy ? (
+            <div className="loader">Loading leave balances…</div>
+          ) : (
+            <>
+              <DataTable rows={balances} emptyText="No balance data available" columns={[
+                { label: 'Leave', render: (r) => <span className="strong">{r.leave_type_code || r.leave_type_name}</span> },
+                { label: 'Quota', render: (r) => r.quota },
+                { label: 'Used', render: (r) => r.used },
+                { label: 'Pending', render: (r) => r.pending },
+                { label: 'Balance', render: (r) => <span className="strong">{r.remaining}</span> },
+                { label: 'Source', render: (r) => <Badge status={r.source === 'employee' ? 'approved' : 'info'}>{r.source}</Badge> },
+              ]} />
+              <div className="muted" style={{ fontSize: 12, marginTop: 12, lineHeight: 1.7 }}>
+                {lastApplication ? (
+                  <>
+                    <span className="strong">Last applied:</span>{' '}
+                    {formatDateTime(lastApplication.created_at)} ·{' '}
+                    {lastApplication.leave_type_code || lastApplication.leave_type_name || 'Leave'} ·{' '}
+                    {lastApplication.from_date} → {lastApplication.to_date}{' '}
+                    <Badge status={lastApplication.status} />
+                  </>
+                ) : 'No leave applications from this employee yet.'}
+              </div>
+            </>
+          )}
         </Card>
         <Card title="Compensatory off" subtitle="1 day for every 9 extra hours worked"
           actions={<Badge status="info">{compBalance ? `${compBalance.earned_days} days earned` : 'No auto accrual yet'}</Badge>}>
