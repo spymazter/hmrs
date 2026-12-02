@@ -26,8 +26,19 @@ const lastMonthRange = () => {
     to_date: dateText(new Date(year, month - 1, 0)),
   }
 }
+const dayRange = (offset) => {
+  const date = new Date(`${todayStr()}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() - offset)
+  const day = date.toISOString().slice(0, 10)
+  return { from_date: day, to_date: day }
+}
+const DAY_OFFSETS = { today: 0, yesterday: 1, two_days_ago: 2, three_days_ago: 3 }
 const QUICK_RANGES = [
   { value: 'custom', label: 'Custom range' },
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+  { value: 'two_days_ago', label: '2 days ago' },
+  { value: 'three_days_ago', label: '3 days ago' },
   { value: 'this_month', label: 'This month' },
   { value: 'last_month', label: 'Last month' },
 ]
@@ -98,6 +109,8 @@ export default function AdvancedReports() {
       setFilters((current) => ({ ...current, from_date: firstOfMonth(), to_date: todayStr() }))
     } else if (value === 'last_month') {
       setFilters((current) => ({ ...current, ...lastMonthRange() }))
+    } else if (DAY_OFFSETS[value] !== undefined) {
+      setFilters((current) => ({ ...current, ...dayRange(DAY_OFFSETS[value]) }))
     }
   }
 
