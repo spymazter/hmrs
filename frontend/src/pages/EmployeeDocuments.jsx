@@ -8,7 +8,8 @@ import {
 } from '../components/ui'
 
 const ALL_CATEGORIES = [
-  { value: 'appointment_order', label: 'Appointment order' },
+  { value: 'appointment_order', label: 'Appointment letter' },
+  { value: 'offer_letter', label: 'Offer letter' },
   { value: 'medical_fitness', label: 'Medical fitness certificate' },
   { value: 'antecedent_verification', label: 'Antecedent verification form (HR only)' },
   { value: 'cv', label: 'CV / Resume' },
@@ -26,7 +27,7 @@ const SELF_UPLOAD_VALUES = [
 ]
 const EMPLOYEE_CATEGORIES = ALL_CATEGORIES.filter((c) => SELF_UPLOAD_VALUES.includes(c.value))
 const REQUIRED_DOCUMENTS = [
-  { value: 'appointment_order', label: 'Appointment order' },
+  { value: 'appointment_order', label: 'Appointment letter' },
   { value: 'medical_fitness', label: 'Medical fitness' },
   { value: 'cv', label: 'CV / Resume' },
   { value: 'qualification_10_12', label: 'Qualification (10th–12th)' },

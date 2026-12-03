@@ -68,6 +68,9 @@ _COLUMN_MIGRATIONS = {
     "letters": {
         "body_snapshot": "TEXT",
     },
+    "employee_documents": {
+        "letter_id": "INTEGER",
+    },
     "users": {
         "profile_completed": "BOOLEAN DEFAULT 0 NOT NULL",
         "identity_key": "VARCHAR(64)",
@@ -592,6 +595,35 @@ def _seed_letter_templates() -> None:
         ))
 
 
+def _backfill_letter_documents() -> None:
+    """Expose letters generated before document linking under Documents."""
+    from app.models import EmployeeDocument, Letter
+    from app.services.employee_documents import attach_letter_pdf
+
+    db = SessionLocal()
+    try:
+        linked = {
+            row[0]
+            for row in db.query(EmployeeDocument.letter_id)
+            .filter(EmployeeDocument.letter_id.isnot(None))
+            .all()
+        }
+        letters = (
+            db.query(Letter)
+            .filter(Letter.employee_id.isnot(None), Letter.pdf_filename.isnot(None))
+            .all()
+        )
+        for letter in letters:
+            if letter.id in linked:
+                continue
+            try:
+                attach_letter_pdf(db, letter)
+            except Exception:
+                db.rollback()
+    finally:
+        db.close()
+
+
 def run_migrations() -> None:
     """Add new columns to an existing database without recreating tables."""
     inspector = inspect(engine)
@@ -628,6 +660,7 @@ def run_migrations() -> None:
     _grant_circular_permissions()
     _grant_module_permissions()
     _seed_letter_templates()
+    _backfill_letter_documents()
     _create_leave_tables()
     _seed_leave_defaults()
     _retire_sick_leave()

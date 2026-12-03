@@ -225,17 +225,27 @@ def test_leave_od_and_regularization_overlay():
         db.close()
 
 
-def test_holiday_and_weekoff_ot():
+def test_holiday_and_weekoff_work_marks_present_and_keeps_ot():
     engine_db, Session = sample_db()
     db = Session()
     try:
         calculations = AttendanceEngine(db).calculate_range(date(2026, 10, 5), date(2026, 10, 11))
         holiday = _lookup(calculations, "SMP001", "2026-10-07")
         weekoff = _lookup(calculations, "SMP005", "2026-10-11")
-        assert holiday.status_code == "HL"
+        # Attendance is present when the employee actually works, but the day
+        # still earns holiday/week-off overtime.
+        assert holiday.status_code == "P"
+        assert holiday.status == "present"
         assert holiday.holiday_ot_hours > 0
-        assert weekoff.status_code == "WO"
+        assert weekoff.status_code == "P"
+        assert weekoff.status == "present"
         assert weekoff.weekoff_ot_hours == 4.0
+
+        # No punches on a holiday or weekly off keeps the non-working status.
+        untouched_holiday = _lookup(calculations, "SMP005", "2026-10-07")
+        untouched_weekoff = _lookup(calculations, "SMP001", "2026-10-11")
+        assert untouched_holiday.status_code == "HL"
+        assert untouched_weekoff.status_code == "WO"
     finally:
         db.close()
 

@@ -1,6 +1,7 @@
 """Letter workflow: templates, master defaults, approval gate, PDF and access."""
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -11,13 +12,16 @@ from sqlalchemy.pool import StaticPool
 from app.config import settings
 from app.database import Base
 from app.models import (
-    Department, Designation, Employee, Letter, LetterTemplate, Location, Role, User,
+    Department, Designation, Employee, EmployeeDocument, Letter, LetterTemplate,
+    Location, Role, User,
 )
 from app.permissions import ALL_CODES
+from app.routers import employee_documents as documents_router
 from app.routers import letters as router
 from app.schemas import (
     LetterCreate, LetterSettings, LetterTemplateCreate, LetterTemplateUpdate,
 )
+from app.services import employee_documents as documents
 from app.services.letters import get_settings, set_settings
 
 
@@ -25,7 +29,10 @@ from app.services.letters import get_settings, set_settings
 def db(tmp_path, monkeypatch):
     pdf_dir = tmp_path / "pdfs"
     pdf_dir.mkdir()
+    document_dir = tmp_path / "documents"
+    document_dir.mkdir()
     monkeypatch.setattr(settings, "PDF_DIR", str(pdf_dir))
+    monkeypatch.setattr(settings, "DOCUMENT_DIR", str(document_dir))
 
     engine = create_engine(
         "sqlite://",
@@ -327,3 +334,52 @@ def test_template_versioning_and_company_settings(db):
     )
     assert saved["company_name"] == "New Co"
     assert get_settings(session) == saved
+
+
+def test_generated_letters_appear_in_employee_documents(db):
+    session, _ = db
+    people = _setup_people(session)
+    appointment_template = _template(session)
+    offer_template = _template(session, letter_type="offer", name="Offer")
+    _company_settings(session)
+
+    appointment = router.create_letter(
+        LetterCreate(
+            letter_type="appointment",
+            template_id=appointment_template.id,
+            employee_id=people["employee"].id,
+        ),
+        session,
+        people["hr"],
+    )
+    offer = router.create_letter(
+        LetterCreate(
+            letter_type="offer",
+            template_id=offer_template.id,
+            employee_id=people["employee"].id,
+            offer_valid_until=date(2026, 1, 25),
+        ),
+        session,
+        people["hr"],
+    )
+    for letter in (appointment, offer):
+        router.approve_letter(letter["id"], session, people["hr"])
+        router.generate_letter(letter["id"], session, people["hr"])
+
+    rows = (
+        session.query(EmployeeDocument)
+        .filter(EmployeeDocument.employee_id == people["employee"].id)
+        .all()
+    )
+    assert {row.category for row in rows} == {"appointment_order", "offer_letter"}
+    for row in rows:
+        assert row.letter_id in {appointment["id"], offer["id"]}
+        assert row.original_filename.endswith(".pdf")
+        assert row.content_type == "application/pdf"
+        assert Path(settings.DOCUMENT_DIR, row.stored_filename).exists()
+        response = documents_router.download_document(row.id, session, people["employee_user"])
+        assert response.status_code == 200
+
+    assert documents.query_visible(session, people["employee_user"]).all() != []
+    assert documents.query_visible(session, people["other_user"]).all() == []
+

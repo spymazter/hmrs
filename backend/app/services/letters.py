@@ -1,6 +1,7 @@
 """Letter templates, merge fields and PDF generation for HR letters."""
 
 import html
+import logging
 import os
 import re
 from datetime import date, datetime
@@ -13,6 +14,9 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import AppSetting, Employee, Letter, LetterTemplate
+from app.services.employee_documents import attach_letter_pdf
+
+logger = logging.getLogger(__name__)
 
 TOKEN_RE = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 ALLOWED_TAGS = ("b", "strong", "i", "em", "u")
@@ -187,4 +191,10 @@ def generate_pdf(letter: Letter, db: Session) -> str:
     letter.generated_at = datetime.now()
     db.commit()
     db.refresh(letter)
+    try:
+        # Make the PDF downloadable from the employee's Documents page too.
+        attach_letter_pdf(db, letter, force=True)
+    except Exception:  # A document-copy failure must not lose the generated PDF.
+        db.rollback()
+        logger.exception("Could not attach letter %s to employee documents", letter.id)
     return filename

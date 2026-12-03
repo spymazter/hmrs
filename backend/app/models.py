@@ -262,6 +262,8 @@ class EmployeeDocument(Base):
     size_bytes = Column(Integer, default=0)
     uploaded_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     uploaded_at = Column(DateTime, default=datetime.now)
+    # Generated HR letters also appear in the employee's document list.
+    letter_id = Column(Integer, index=True)
 
     employee = relationship("Employee")
 

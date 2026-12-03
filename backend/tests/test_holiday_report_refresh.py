@@ -42,7 +42,10 @@ def test_holiday_refresh_restores_holiday_status_and_report_counts():
 
         assert result["dates"] >= 1
         assert result["applied"] > 0
-        assert _record(db, "SMP001", HOLIDAY).status == "holiday"
+        # Working on a holiday is present; an employee with no punches keeps
+        # the holiday status that the refresh restores.
+        assert _record(db, "SMP001", HOLIDAY).status == "present"
+        assert _record(db, "SMP005", HOLIDAY).status == "holiday"
         assert (
             _record(db, "SMP001", OTHER_DAY).status,
             _record(db, "SMP001", OTHER_DAY).total_hours,

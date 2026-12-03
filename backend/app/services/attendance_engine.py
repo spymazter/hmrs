@@ -1048,11 +1048,19 @@ class AttendanceEngine:
             leave_paid = leave["paid"]
             remarks = remarks or leave_type
         elif is_holiday:
-            status, status_code = "holiday", "HL"
-            remarks = "Holiday: " + holiday
+            if normalized:
+                status, status_code = "present", "P"
+                remarks = "Holiday worked: " + holiday
+            else:
+                status, status_code = "holiday", "HL"
+                remarks = "Holiday: " + holiday
         elif is_week_off:
-            status, status_code = "week_off", "WO"
-            remarks = "Weekly off worked" if normalized else "Weekly off"
+            if normalized:
+                status, status_code = "present", "P"
+                remarks = "Weekly off worked"
+            else:
+                status, status_code = "week_off", "WO"
+                remarks = "Weekly off"
         elif not normalized:
             status, status_code = "absent", "A"
         elif net_hours >= full_hours or net_hours >= target_hours:
