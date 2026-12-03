@@ -28,7 +28,7 @@ router = APIRouter(prefix="/api/payroll", tags=["Payroll"])
 # Salary structure import/export ---------------------------------------------
 SALARY_HEADERS = [
     "Employee Code", "Employee Name", "Employee ID", "Effective From",
-    "Basic", "HRA", "Special Allowance", "Conveyance",
+    "Basic", "DA", "HRA", "Conveyance", "Medical Allowance", "Special Allowance",
     "Provident Fund", "ESI", "Professional Tax", "Income Tax",
     "Other Earnings", "Other Deductions",
 ]
@@ -42,7 +42,10 @@ COLUMN_ALIASES = {
     "effectivefrom": "effective_from", "effectivedate": "effective_from",
     "fromdate": "effective_from", "date": "effective_from",
     "basic": "basic", "basicsalary": "basic", "basicpay": "basic",
+    "da": "da", "dearnessallowance": "da", "dearness": "da", "dearnesspay": "da",
     "hra": "hra", "houserentallowance": "hra", "houserent": "hra",
+    "medical": "medical_allowance", "medicalallowance": "medical_allowance",
+    "medicalallow": "medical_allowance",
     "specialallowance": "special_allowance", "splallowance": "special_allowance",
     "special": "special_allowance",
     "conveyance": "conveyance", "conveyanceallowance": "conveyance",
@@ -56,7 +59,7 @@ COLUMN_ALIASES = {
 }
 
 NUMERIC_FIELDS = (
-    "basic", "hra", "special_allowance", "conveyance",
+    "basic", "da", "hra", "conveyance", "medical_allowance", "special_allowance",
     "provident_fund", "esi", "professional_tax", "income_tax",
 )
 
@@ -134,9 +137,11 @@ def _structure_rows(db: Session, include_demo: bool = False) -> list[dict]:
             "Employee ID": item.employee_id,
             "Effective From": item.effective_from.isoformat() if item.effective_from else "",
             "Basic": item.basic or 0,
+            "DA": item.da or 0,
             "HRA": item.hra or 0,
-            "Special Allowance": item.special_allowance or 0,
             "Conveyance": item.conveyance or 0,
+            "Medical Allowance": item.medical_allowance or 0,
+            "Special Allowance": item.special_allowance or 0,
             "Provident Fund": item.provident_fund or 0,
             "ESI": item.esi or 0,
             "Professional Tax": item.professional_tax or 0,

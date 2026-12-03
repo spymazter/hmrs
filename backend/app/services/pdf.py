@@ -74,9 +74,13 @@ def generate_payslip_pdf(payslip, db) -> str:
     story += [info_table, Paragraph("Earnings & Deductions", heading)]
 
     earnings = [
-        ("Basic Salary", payslip.basic),
-        ("House Rent Allowance", payslip.hra),
-        ("Allowances", payslip.allowances),
+        ("Basic", payslip.basic),
+        ("DA", getattr(payslip, "da", 0) or 0),
+        ("HRA", payslip.hra),
+        ("Conveyance", getattr(payslip, "conveyance", 0) or 0),
+        ("Medical Allowance", getattr(payslip, "medical_allowance", 0) or 0),
+        ("Special Allowance", getattr(payslip, "special_allowance", 0) or 0),
+        ("Other Allowances", payslip.allowances),
     ]
     deductions = [
         ("Provident Fund", payslip.provident_fund),

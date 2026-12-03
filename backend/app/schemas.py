@@ -688,9 +688,11 @@ class SalaryStructureBase(BaseModel):
     employee_id: int
     effective_from: Optional[date] = None
     basic: float = 0
+    da: float = 0
     hra: float = 0
-    special_allowance: float = 0
     conveyance: float = 0
+    medical_allowance: float = 0
+    special_allowance: float = 0
     other_earnings: list[dict] = []
     provident_fund: float = 0
     esi: float = 0
@@ -706,9 +708,11 @@ class SalaryStructureCreate(SalaryStructureBase):
 class SalaryStructureUpdate(BaseModel):
     effective_from: Optional[date] = None
     basic: Optional[float] = None
+    da: Optional[float] = None
     hra: Optional[float] = None
-    special_allowance: Optional[float] = None
     conveyance: Optional[float] = None
+    medical_allowance: Optional[float] = None
+    special_allowance: Optional[float] = None
     other_earnings: Optional[list[dict]] = None
     provident_fund: Optional[float] = None
     esi: Optional[float] = None
@@ -754,7 +758,11 @@ class PayslipOut(ORMBase):
     lop_days: float = 0
     lop_amount: float = 0
     basic: float
+    da: float
     hra: float
+    conveyance: float
+    medical_allowance: float
+    special_allowance: float
     allowances: float
     gross_salary: float
     provident_fund: float

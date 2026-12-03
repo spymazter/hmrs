@@ -9,12 +9,19 @@ const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
 }))
 
 const EMPTY_STRUCTURE = {
-  employee_id: '', effective_from: new Date().toISOString().slice(0, 10), basic: 0, hra: 0,
-  special_allowance: 0, conveyance: 0, other_earnings: [], provident_fund: 0,
-  esi: 0, professional_tax: 0, income_tax: 0, other_deductions: [],
+  employee_id: '', effective_from: new Date().toISOString().slice(0, 10), basic: 0, da: 0,
+  hra: 0, conveyance: 0, medical_allowance: 0, special_allowance: 0,
+  other_earnings: [], provident_fund: 0, esi: 0, professional_tax: 0, income_tax: 0,
+  other_deductions: [],
 }
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+const structureGross = (row) => (
+  (row.basic || 0) + (row.da || 0) + (row.hra || 0) + (row.conveyance || 0)
+  + (row.medical_allowance || 0) + (row.special_allowance || 0)
+  + (row.other_earnings || []).reduce((sum, item) => sum + (Number(item?.amount) || 0), 0)
+)
 
 export default function Payroll() {
   const { has } = useAuth()
@@ -230,9 +237,12 @@ export default function Payroll() {
             { label: 'Employee', render: (r) => <><span className="strong">{r.employee_name}</span><span className="sub">{r.employee_code}</span></> },
             { label: 'Effective from', render: (r) => r.effective_from || '—' },
             { label: 'Basic', render: (r) => money(r.basic) },
+            { label: 'DA', render: (r) => money(r.da) },
             { label: 'HRA', render: (r) => money(r.hra) },
-            { label: 'Allowances', render: (r) => money((r.special_allowance || 0) + (r.conveyance || 0)) },
-            { label: 'Gross', render: (r) => money((r.basic || 0) + (r.hra || 0) + (r.special_allowance || 0) + (r.conveyance || 0)) },
+            { label: 'Conveyance', render: (r) => money(r.conveyance) },
+            { label: 'Medical Allowance', render: (r) => money(r.medical_allowance) },
+            { label: 'Special Allowance', render: (r) => money(r.special_allowance) },
+            { label: 'Gross', render: (r) => money(structureGross(r)) },
             { label: 'Actions', className: 'text-right', render: (r) => <button className="btn btn-outline btn-sm" onClick={() => openStructure(r)}>Edit</button> },
           ]} />
         </Card>
@@ -283,8 +293,10 @@ export default function Payroll() {
           <Field label="Effective from"><input type="date" value={structure.effective_from || ''} onChange={(e) => setStructure({ ...structure, effective_from: e.target.value })} /></Field>
           <div />
           {[
-            ['basic', 'Basic salary'], ['hra', 'House rent allowance'], ['special_allowance', 'Special allowance'],
-            ['conveyance', 'Conveyance'], ['provident_fund', 'Provident fund'], ['esi', 'ESI'],
+            ['basic', 'Basic'], ['da', 'DA'], ['hra', 'HRA'],
+            ['conveyance', 'Conveyance'], ['medical_allowance', 'Medical Allowance'],
+            ['special_allowance', 'Special Allowance'],
+            ['provident_fund', 'Provident fund'], ['esi', 'ESI'],
             ['professional_tax', 'Professional tax'], ['income_tax', 'Income tax'],
           ].map(([key, label]) => <Field key={key} label={label}><input type="number" step="0.01" value={structure[key] || 0} onChange={(e) => setStructure({ ...structure, [key]: +e.target.value })} /></Field>)}
         </div>

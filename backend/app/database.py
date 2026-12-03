@@ -115,8 +115,16 @@ _COLUMN_MIGRATIONS = {
         "restricted_holiday_id": "INTEGER",
     },
     "payslips": {
+        "da": "FLOAT DEFAULT 0",
+        "conveyance": "FLOAT DEFAULT 0",
+        "medical_allowance": "FLOAT DEFAULT 0",
+        "special_allowance": "FLOAT DEFAULT 0",
         "lop_days": "FLOAT DEFAULT 0",
         "lop_amount": "FLOAT DEFAULT 0",
+    },
+    "salary_structures": {
+        "da": "FLOAT DEFAULT 0",
+        "medical_allowance": "FLOAT DEFAULT 0",
     },
 }
 

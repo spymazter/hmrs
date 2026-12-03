@@ -1,0 +1,71 @@
+"""Salary structure component names, import aliases and payslip totals."""
+
+from datetime import date
+
+import pytest
+
+from app.config import settings
+from app.models import Employee, PayrollPeriod, Payslip, SalaryStructure
+from app.routers import payroll as payroll_router
+from app.services.payroll import process_payroll
+from conftest import sample_db
+
+
+def test_salary_structure_import_aliases_match_headers():
+    row = payroll_router._normalize_row({
+        "Basic": 30000,
+        "DA": 3000,
+        "HRA": 12000,
+        "Conveyance": 1600,
+        "Medical Allowance": 1250,
+        "Special Allowance": 5000,
+    })
+    assert row == {
+        "basic": 30000,
+        "da": 3000,
+        "hra": 12000,
+        "conveyance": 1600,
+        "medical_allowance": 1250,
+        "special_allowance": 5000,
+    }
+    for header in ("Basic", "DA", "HRA", "Conveyance", "Medical Allowance", "Special Allowance"):
+        assert header in payroll_router.SALARY_HEADERS
+
+
+def test_new_earnings_flow_into_payslip_totals(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "PDF_DIR", str(tmp_path))
+    _, Session = sample_db()
+    db = Session()
+    try:
+        period = PayrollPeriod(
+            name="October 2026", month=10, year=2026,
+            start_date=date(2026, 10, 1), end_date=date(2026, 10, 31),
+        )
+        db.add(period)
+        db.flush()
+        for employee in db.query(Employee).all():
+            db.add(SalaryStructure(
+                employee_id=employee.id, effective_from=date(2026, 1, 1),
+                basic=30000, da=3000, hra=12000, conveyance=1600,
+                medical_allowance=1250, special_allowance=5000,
+                provident_fund=3600, professional_tax=200,
+            ))
+        db.commit()
+
+        process_payroll(db, period, scope="all", replace_existing=True)
+        slip = db.query(Payslip).filter(Payslip.period_id == period.id).first()
+        factor = slip.paid_days / slip.working_days
+
+        assert slip.da == pytest.approx(3000 * factor, abs=0.01)
+        assert slip.medical_allowance == pytest.approx(1250 * factor, abs=0.01)
+        assert slip.conveyance == pytest.approx(1600 * factor, abs=0.01)
+        assert slip.special_allowance == pytest.approx(5000 * factor, abs=0.01)
+        assert slip.gross_salary == pytest.approx(
+            slip.basic + slip.da + slip.hra + slip.conveyance
+            + slip.medical_allowance + slip.special_allowance + slip.allowances,
+            abs=0.01,
+        )
+        assert slip.pdf_filename
+        assert (tmp_path / slip.pdf_filename).exists()
+    finally:
+        db.close()
