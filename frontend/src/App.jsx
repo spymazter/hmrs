@@ -19,6 +19,7 @@ import Reports from './pages/Reports'
 import Payroll from './pages/Payroll'
 import Leaves from './pages/Leaves'
 import Letters from './pages/Letters'
+import Appraisals from './pages/Appraisals'
 import AccessControl from './pages/AccessControl'
 import AuditTrail from './pages/AuditTrail'
 import MyPortal from './pages/MyPortal'
@@ -55,6 +56,7 @@ export default function App() {
             <Route path="/lunch-break" element={<Guard perm={['shift.view', 'employee.view']}><LunchBreak /></Guard>} />
             <Route path="/leaves" element={<Guard perm={['leave.view']}><Leaves /></Guard>} />
             <Route path="/letters" element={<Guard perm={['letter.view', 'letter.manage']}><Letters /></Guard>} />
+            <Route path="/appraisals" element={<Guard perm={['appraisal.self', 'appraisal.manage', 'appraisal.final']}><Appraisals /></Guard>} />
             <Route path="/attendance" element={<Guard perm={['attendance.view']}><Attendance /></Guard>} />
             <Route path="/reports" element={<Guard perm={['report.view']}><Reports /></Guard>} />
             <Route path="/advanced-reports" element={<Guard perm={['report.view']}><AdvancedReports /></Guard>} />

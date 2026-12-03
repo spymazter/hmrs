@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ORMBase(BaseModel):
@@ -847,6 +847,84 @@ class LetterSettings(BaseModel):
     company_address: str = ""
     signatory_name: str = ""
     signatory_designation: str = ""
+
+
+# Appraisals -----------------------------------------------------------------
+class AppraisalCycleCreate(BaseModel):
+    name: str = ""
+    from_date: date
+    to_date: date
+
+
+class AppraisalCycleUpdate(BaseModel):
+    name: Optional[str] = None
+    from_date: Optional[date] = None
+    to_date: Optional[date] = None
+
+
+class AppraisalCycleOut(ORMBase):
+    id: int
+    name: str
+    from_date: date
+    to_date: date
+    status: str
+    year: Optional[int] = None
+    total: int = 0
+    pending_self: int = 0
+    pending_manager: int = 0
+    pending_hr: int = 0
+    finalized: int = 0
+    window_open: bool = False
+    created_at: Optional[datetime] = None
+
+
+class AppraisalSelfSubmit(BaseModel):
+    self_rating: float = Field(ge=1, le=5)
+    self_summary: str = ""
+
+
+class AppraisalManagerSubmit(BaseModel):
+    manager_rating: float = Field(ge=1, le=5)
+    manager_summary: str = ""
+
+
+class AppraisalFinalize(BaseModel):
+    hr_rating: float = Field(ge=1, le=5)
+    hr_summary: str = ""
+    recommended_increment_pct: Optional[float] = Field(default=None, ge=0, le=100)
+    revised_designation: Optional[str] = None
+    effective_date: Optional[date] = None
+
+
+class AppraisalOut(ORMBase):
+    id: int
+    employee_id: int
+    cycle_id: int
+    employee_code: Optional[str] = None
+    employee_name: Optional[str] = None
+    designation: Optional[str] = None
+    department: Optional[str] = None
+    manager_id: Optional[int] = None
+    manager_name: Optional[str] = None
+    cycle_name: Optional[str] = None
+    cycle_from_date: Optional[date] = None
+    cycle_to_date: Optional[date] = None
+    cycle_status: Optional[str] = None
+    self_rating: Optional[float] = None
+    self_summary: Optional[str] = None
+    manager_rating: Optional[float] = None
+    manager_summary: Optional[str] = None
+    hr_rating: Optional[float] = None
+    hr_summary: Optional[str] = None
+    status: str
+    recommended_increment_pct: Optional[float] = None
+    revised_designation: Optional[str] = None
+    effective_date: Optional[date] = None
+    pdf_filename: Optional[str] = None
+    submitted_at: Optional[datetime] = None
+    manager_submitted_at: Optional[datetime] = None
+    finalized_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
 
 
 # Audit ----------------------------------------------------------------------

@@ -36,7 +36,8 @@ const STATUS_COLORS = {
   in: 'green', live: 'green', verified: 'green',
   absent: 'red', rejected: 'red', inactive: 'red', left: 'red', out: 'red', error: 'red',
   half_day: 'amber', pending: 'amber', draft: 'amber', manager_approved: 'amber',
-  generated: 'blue',
+  pending_self: 'amber', pending_manager: 'amber', pending_hr: 'amber',
+  generated: 'blue', finalized: 'green', closed: 'gray',
   leave: 'blue', week_off: 'blue', holiday: 'purple', break_in: 'blue', simulate: 'purple',
 }
 

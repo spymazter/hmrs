@@ -10,7 +10,7 @@ from app.config import settings
 from app.database import SessionLocal
 from app.models import AuditLog, Device
 from app.routers import (
-    access, advanced_reports, attendance, audit, auth, circulars, dashboard, devices, employees,
+    access, advanced_reports, appraisals, attendance, audit, auth, circulars, dashboard, devices, employees,
     employee_documents, leaves, lunch_break, master, payroll, letters, reports, shift_groups, shifts, system,
 )
 from app.seed import seed_database
@@ -196,7 +196,7 @@ for router in (
     auth.router, dashboard.router, employees.router, employee_documents.router, circulars.router,
     master.router, shifts.router, shift_groups.router, lunch_break.router, devices.router,
     attendance.router, reports.router,
-    leaves.router, payroll.router, letters.router, access.router, audit.router, system.router,
+    leaves.router, payroll.router, letters.router, appraisals.router, access.router, audit.router, system.router,
     attendance_advanced, reports_advanced,
 ):
     app.include_router(router)
