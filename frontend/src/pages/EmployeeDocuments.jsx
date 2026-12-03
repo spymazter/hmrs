@@ -432,7 +432,7 @@ export default function EmployeeDocuments() {
         <div style={{ marginBottom: 16 }}>
           <Card
             title={`Your document checklist (${employeeChecklist.length - missingEmployeeDocs.length}/${employeeChecklist.length} uploaded)`}
-            subtitle="Upload the missing items below. Appointment order, medical fitness and antecedent verification are handled by HR."
+            subtitle="Upload the missing items below. Appointment and offer letters, medical fitness and antecedent verification are handled by HR."
           >
             <DataTable
               columns={employeeChecklistColumns}
@@ -523,7 +523,7 @@ export default function EmployeeDocuments() {
           />
         )}
         <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>
-          Employees can upload their own CV, qualification, previous employment documents, PAN and Aadhaar cards here or in My portal. HR uploads (appointment order, medical fitness, previous employment records) appear in the same tile view; antecedent verification forms remain HR-only. Any document's View button opens one preview window listing all of that employee's files.
+          Employees can upload their own CV, qualification, previous employment documents, PAN and Aadhaar cards here or in My portal. HR uploads (appointment letter, offer letter, medical fitness, previous employment records) appear in the same tile view; antecedent verification forms remain HR-only. Any document's View button opens one preview window listing all of that employee's files.
         </p>
       </Card>
 
