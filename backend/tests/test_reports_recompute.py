@@ -92,7 +92,10 @@ def test_advanced_recompute_honors_active_filters():
         db.commit()
 
         result = advanced_reports.advanced_recompute(
-            "2026-10-05", "2026-10-11", "SMP001", None, None, None, None, db, None
+            from_date="2026-10-05", to_date="2026-10-11",
+            employee_code="SMP001", employee_name=None,
+            department_ids=None, location_ids=None,
+            designation_ids=None, shift_ids=None, db=db,
         )
         rows = db.query(AttendanceRecord).all()
 

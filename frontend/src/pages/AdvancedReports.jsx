@@ -45,6 +45,7 @@ const QUICK_RANGES = [
 const DEFAULT_FILTERS = {
   report: 'daily_basic', from_date: firstOfMonth(), to_date: todayStr(),
   department_id: [], location_id: [], designation_id: [], shift_id: [], employee_code: '',
+  employee_name: '',
 }
 
 function paramString(filters) {
@@ -197,7 +198,13 @@ export default function AdvancedReports() {
         <div className="field-inline"><label>Quick range</label><SearchableSelect value={quickRange} onChange={applyQuickRange} options={QUICK_RANGES} clearable={false} style={{ width: 155 }} /></div>
         <div className="field-inline"><label>From</label><input type="date" value={filters.from_date} onChange={(e) => setDate('from_date', e.target.value)} style={{ width: 145 }} /></div>
         <div className="field-inline"><label>To</label><input type="date" value={filters.to_date} onChange={(e) => setDate('to_date', e.target.value)} style={{ width: 145 }} /></div>
-        <div className="field-inline"><label>Employee code</label><input value={filters.employee_code} placeholder="e.g. DEV-111" onChange={(e) => set('employee_code', e.target.value)} style={{ width: 150 }} /></div>
+        <div className="field-inline">
+          <label>Employee code / Name</label>
+          <div style={{ display: 'grid', gap: 6 }}>
+            <input value={filters.employee_code} placeholder="Code e.g. DEV-111" onChange={(e) => set('employee_code', e.target.value)} style={{ width: 170 }} />
+            <input value={filters.employee_name} placeholder="Name e.g. Mohan" onChange={(e) => set('employee_name', e.target.value)} style={{ width: 170 }} />
+          </div>
+        </div>
       </div>
       <div className="toolbar">
         <MultiSearchableSelect value={filters.department_id} onChange={(v) => set('department_id', v)} options={meta.departments.map((d) => ({ value: d.id, label: d.name }))} placeholder="All departments" style={{ width: 190 }} />

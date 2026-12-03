@@ -20,6 +20,7 @@ from app.models import (
 )
 from app.services.attendance_engine import (
     AttendanceEngine, EngineConfig, EngineFilters, DayCalculation,
+    employee_name_match,
 )
 from app.utils import round2
 
@@ -103,6 +104,8 @@ def _scoped_employees(db: Session, filters: EngineFilters) -> list[Employee]:
         query = query.filter(Employee.id.in_(filters.employee_ids))
     if filters.employee_code:
         query = query.filter(Employee.employee_code.ilike(f"%{filters.employee_code}%"))
+    if filters.employee_name:
+        query = query.filter(employee_name_match(filters.employee_name))
 
     def selected(ids, single):
         return list(ids) if ids else ([single] if single else [])
@@ -529,6 +532,8 @@ def _apply_report_filters(query, filters: dict, include_shift: bool = True):
             query = query.filter(Employee.shift_id.in_(shift_values))
     if filters.get("employee_code"):
         query = query.filter(Employee.employee_code.ilike(f"%{filters['employee_code']}%"))
+    if filters.get("employee_name"):
+        query = query.filter(employee_name_match(filters["employee_name"]))
     return query
 
 
@@ -1048,6 +1053,7 @@ def build_report(
         "designation_id": filters.designation_id,
         "shift_id": filters.shift_id,
         "employee_code": filters.employee_code,
+        "employee_name": filters.employee_name,
         "department_ids": filters.department_ids,
         "location_ids": filters.location_ids,
         "designation_ids": filters.designation_ids,
@@ -1078,6 +1084,7 @@ def build_report(
         ("department_id", "Department"), ("location_id", "Location"),
         ("designation_id", "Designation"), ("shift_id", "Shift"),
         ("employee_code", "Employee code"),
+        ("employee_name", "Employee name"),
     ):
         value = filter_values.get(f"{key}s") or filter_values.get(key)
         if value:

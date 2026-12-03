@@ -77,6 +77,7 @@ def _filters(
     designation_id: list[int] | None,
     shift_id: list[int] | None,
     employee_code: Optional[str],
+    employee_name: Optional[str] = None,
     employee_ids: list[int] | None = None,
 ) -> EngineFilters:
     return EngineFilters(
@@ -86,6 +87,7 @@ def _filters(
         designation_id=designation_id[0] if designation_id else None,
         shift_id=shift_id[0] if shift_id else None,
         employee_code=employee_code or None,
+        employee_name=employee_name or None,
         department_ids=department_id or [],
         location_ids=location_id or [],
         designation_ids=designation_id or [],
@@ -125,6 +127,7 @@ def advanced_report(
     designation_id: Optional[list[int]] = Query(None),
     shift_id: Optional[list[int]] = Query(None),
     employee_code: Optional[str] = None,
+    employee_name: Optional[str] = None,
     db: Session = Depends(get_db),
     user: User = Depends(require("report.view")),
 ):
@@ -134,7 +137,7 @@ def advanced_report(
     try:
         return build_report(db, report, start, end, _filters(
             department_id, location_id, designation_id, shift_id, employee_code,
-            scoped_employee_ids(db, user),
+            employee_name, scoped_employee_ids(db, user),
         ))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -151,6 +154,7 @@ def advanced_export(
     designation_id: Optional[list[int]] = Query(None),
     shift_id: Optional[list[int]] = Query(None),
     employee_code: Optional[str] = None,
+    employee_name: Optional[str] = None,
     db: Session = Depends(get_db),
     user: User = Depends(require("report.export", "report.view")),
 ):
@@ -161,7 +165,7 @@ def advanced_export(
     start, end = _dates(from_date, to_date)
     payload = build_report(db, report, start, end, _filters(
         department_id, location_id, designation_id, shift_id, employee_code,
-        scoped_employee_ids(db, user),
+        employee_name, scoped_employee_ids(db, user),
     ))
     content = {
         "xlsx": to_xlsx_bytes,
@@ -200,6 +204,7 @@ def advanced_recompute(
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     employee_code: Optional[str] = None,
+    employee_name: Optional[str] = None,
     department_ids: list[int] | None = Query(None),
     location_ids: list[int] | None = Query(None),
     designation_ids: list[int] | None = Query(None),
@@ -211,6 +216,7 @@ def advanced_recompute(
     start, end = _dates(from_date, to_date)
     filters = EngineFilters(
         employee_code=employee_code,
+        employee_name=employee_name,
         department_ids=department_ids,
         location_ids=location_ids,
         designation_ids=designation_ids,

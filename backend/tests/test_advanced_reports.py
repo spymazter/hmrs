@@ -321,3 +321,25 @@ def test_filters_apply_to_report():
         assert payload["params"]
     finally:
         db.close()
+
+
+def test_filters_apply_to_report_by_employee_name():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        payload = build_report(
+            db, "daily_basic", START, END,
+            EngineFilters(employee_name="asha"),
+        )
+        assert payload["rows"]
+        assert {row["employee_name"] for row in payload["rows"]} == {"Asha Sample"}
+        assert "Employee name: asha" in payload["params"]
+
+        # Name matching is case-insensitive and combines with employee code.
+        combined = build_report(
+            db, "daily_basic", START, END,
+            EngineFilters(employee_code="SMP001", employee_name="ravi"),
+        )
+        assert combined["rows"] == []
+    finally:
+        db.close()

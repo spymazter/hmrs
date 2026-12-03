@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Iterable
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -260,10 +260,17 @@ class DayCalculation:
         return data
 
 
+def employee_name_match(name: str):
+    """Case-insensitive full-name match shared by every filtered employee query."""
+    full_name = Employee.first_name + " " + func.coalesce(Employee.last_name, "")
+    return full_name.ilike(f"%{name.strip()}%")
+
+
 @dataclass
 class EngineFilters:
     employee_ids: list[int] | None = None
     employee_code: str | None = None
+    employee_name: str | None = None
     department_id: int | None = None
     location_id: int | None = None
     designation_id: int | None = None
@@ -324,6 +331,8 @@ class AttendanceData:
             query = query.filter(Employee.id.in_(filters.employee_ids))
         if filters.employee_code:
             query = query.filter(Employee.employee_code.ilike(f"%{filters.employee_code}%"))
+        if filters.employee_name:
+            query = query.filter(employee_name_match(filters.employee_name))
 
         def selected(ids: list[int] | None, single: int | None) -> list[int]:
             # Lists come from multi-select dropdowns; the scalar form is kept
