@@ -173,6 +173,19 @@ def test_amount_in_words_uses_indian_numbering():
     )
 
 
+def test_net_days_paid_matches_calendar_month_for_full_attendance():
+    from app.services.pdf import _net_days_paid
+
+    full = Payslip(total_days=30, working_days=20, paid_days=20)
+    assert _net_days_paid(full) == 30
+
+    partial = Payslip(total_days=31, working_days=20, paid_days=4)
+    assert _net_days_paid(partial) == 6.2
+
+    blank = Payslip(total_days=0, working_days=0, paid_days=0)
+    assert _net_days_paid(blank) == 0
+
+
 def test_conv_header_maps_to_conveyance():
     row = payroll_router._normalize_row({"Employee Code": "DEV-1", "CONV": 1600})
     assert row == {"employee_code": "DEV-1", "conveyance": 1600}
