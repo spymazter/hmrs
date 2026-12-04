@@ -1,8 +1,11 @@
 """Salary structure component names, import aliases and payslip totals."""
 
+import asyncio
+import io
 from datetime import date
 
 import pytest
+from fastapi import UploadFile
 
 from app.config import settings
 from app.models import AttendanceRecord, Employee, PayrollPeriod, Payslip, SalaryStructure
@@ -199,5 +202,94 @@ def test_structure_export_uses_latest_structure_per_employee():
             db, include_demo=True, latest_only=False,
         )
         assert len([r for r in all_rows if r["Employee Code"] == employee.employee_code]) == 2
+    finally:
+        db.close()
+
+
+def _upload_csv(content: str) -> UploadFile:
+    return UploadFile(filename="structures.csv", file=io.BytesIO(content.encode()))
+
+
+def test_import_collapses_duplicate_employee_and_effective_date_rows():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        content = (
+            "Employee Code,Effective From,Basic,Conveyance\n"
+            f"{employee.employee_code},2026-09-01,1000,100\n"
+            f"{employee.employee_code},2026-09-01,2000,200\n"
+        )
+        result = asyncio.run(payroll_router.import_structures(
+            _upload_csv(content), False, db, None,
+        ))
+
+        assert result["created"] == 1
+        assert result["updated"] == 1
+        assert result["errors"] == []
+        rows = db.query(SalaryStructure).filter(
+            SalaryStructure.employee_id == employee.id,
+            SalaryStructure.effective_from == date(2026, 9, 1),
+        ).all()
+        assert len(rows) == 1
+        assert rows[0].basic == 2000
+        assert rows[0].conveyance == 200
+    finally:
+        db.close()
+
+
+def test_import_collapses_multiple_blank_effective_dates():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        content = (
+            "Employee Code,Effective From,Basic\n"
+            f"{employee.employee_code},,1000\n"
+            f"{employee.employee_code},,1500\n"
+            f"{employee.employee_code},,2500\n"
+        )
+        result = asyncio.run(payroll_router.import_structures(
+            _upload_csv(content), False, db, None,
+        ))
+
+        assert result["created"] == 1
+        assert result["updated"] == 2
+        assert result["errors"] == []
+        rows = db.query(SalaryStructure).filter(
+            SalaryStructure.employee_id == employee.id,
+            SalaryStructure.effective_from.is_(None),
+        ).all()
+        assert len(rows) == 1
+        assert rows[0].basic == 2500
+    finally:
+        db.close()
+
+
+def test_import_cleans_up_existing_duplicate_blank_structures():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        db.add(SalaryStructure(employee_id=employee.id, effective_from=None, basic=1000))
+        db.add(SalaryStructure(employee_id=employee.id, effective_from=None, basic=2000))
+        db.commit()
+
+        content = (
+            "Employee Code,Effective From,Basic\n"
+            f"{employee.employee_code},,3000\n"
+        )
+        result = asyncio.run(payroll_router.import_structures(
+            _upload_csv(content), False, db, None,
+        ))
+
+        assert result["created"] == 0
+        assert result["updated"] == 1
+        rows = db.query(SalaryStructure).filter(
+            SalaryStructure.employee_id == employee.id,
+            SalaryStructure.effective_from.is_(None),
+        ).all()
+        assert len(rows) == 1
+        assert rows[0].basic == 3000
     finally:
         db.close()

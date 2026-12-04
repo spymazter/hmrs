@@ -8,6 +8,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from openpyxl import Workbook, load_workbook
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import payroll_scoped_employee_id, require
@@ -384,6 +385,34 @@ async def import_structures(
     created = 0
     updated = 0
     errors: list[str] = []
+    # The session does not autoflush, so rows added earlier in this upload are
+    # invisible to queries. Track them here so two rows for the same employee
+    # and effective date update one structure instead of colliding on the
+    # unique constraint.
+    pending: dict[tuple[int, object], SalaryStructure | None] = {}
+
+    def find_structure(employee_id: int, effective_from):
+        key = (employee_id, effective_from)
+        if key in pending:
+            return pending[key]
+        query = db.query(SalaryStructure).filter(
+            SalaryStructure.employee_id == employee_id,
+        )
+        if effective_from is None:
+            query = query.filter(SalaryStructure.effective_from.is_(None))
+        else:
+            query = query.filter(SalaryStructure.effective_from == effective_from)
+        matches = query.order_by(SalaryStructure.id.desc()).all()
+        if not matches:
+            pending[key] = None
+            return None
+        # SQLite treats NULL dates as distinct, so older imports could leave
+        # duplicate rows for one employee. Keep the latest and drop the extras.
+        structure = matches[0]
+        for duplicate in matches[1:]:
+            db.delete(duplicate)
+        pending[key] = structure
+        return structure
 
     for index, raw in enumerate(raw_rows, start=2):
         row = _normalize_row(raw)
@@ -391,31 +420,38 @@ async def import_structures(
             employee = _find_employee(db, row)
             if not employee:
                 raise ValueError(f"Employee not found for code '{row.get('employee_code') or row.get('employee_id') or ''}'")
-            _apply_statutory_fields(employee, row)
             values = {field: _number(row.get(field)) for field in NUMERIC_FIELDS}
             values["other_earnings"] = _parse_items(row.get("other_earnings"))
             values["other_deductions"] = _parse_items(row.get("other_deductions"))
             effective_from = _effective_date(row.get("effective_from"))
 
-            existing = db.query(SalaryStructure).filter(
-                SalaryStructure.employee_id == employee.id,
-                SalaryStructure.effective_from == effective_from,
-            ).first()
+            existing = find_structure(employee.id, effective_from)
             if existing:
                 for key, value in values.items():
                     setattr(existing, key, value)
                 updated += 1
             else:
-                db.add(SalaryStructure(
+                structure = SalaryStructure(
                     employee_id=employee.id,
                     effective_from=effective_from,
                     **values,
-                ))
+                )
+                db.add(structure)
+                pending[(employee.id, effective_from)] = structure
                 created += 1
+            _apply_statutory_fields(employee, row)
         except (ValueError, TypeError) as exc:
             errors.append(f"Row {index}: {exc}")
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            400,
+            "Could not import salary structures because the file contains "
+            "conflicting employee/effective-date rows.",
+        ) from exc
     return {
         "rows": len(raw_rows),
         "created": created,
