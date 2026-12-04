@@ -272,7 +272,7 @@ export default function Payroll() {
           <Card title={selfService ? 'My salary slips' : 'Generated salary slips'}>
             <DataTable rows={payslips} emptyText={selfService ? 'No salary slips available' : 'Process a payroll period to generate live slips'} columns={[
               { label: 'Employee', render: (r) => <><span className="strong">{r.employee_name}</span><span className="sub">{r.employee_code}</span></> },
-              { label: 'Paid days', render: (r) => <span className="mono">{r.paid_days} / {r.working_days}</span> },
+              { label: 'Paid days', render: (r) => <span className="mono">{r.net_days_paid ?? r.paid_days} / {r.total_days ?? r.working_days}</span> },
               { label: 'Gross', render: (r) => <span className="mono">{money(r.gross_salary)}</span> },
               { label: 'Deductions', render: (r) => <span className="mono">{money(r.total_deductions)}</span> },
               { label: 'Net pay', render: (r) => <span className="strong mono">{money(r.net_salary)}</span> },

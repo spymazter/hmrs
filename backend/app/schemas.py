@@ -763,6 +763,7 @@ class PayslipOut(ORMBase):
     working_days: int
     days_present: float
     paid_days: float
+    net_days_paid: float = 0
     lop_days: float = 0
     lop_amount: float = 0
     basic: float

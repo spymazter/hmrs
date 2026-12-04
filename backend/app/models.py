@@ -8,6 +8,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+from app.utils import round2
 
 # ---------------------------------------------------------------------------
 # Association tables (users <-> roles <-> groups)
@@ -701,6 +702,18 @@ class Payslip(Base):
 
     employee = relationship("Employee")
     period = relationship("PayrollPeriod")
+
+    @property
+    def net_days_paid(self) -> float:
+        """Calendar days paid, matching NOD on the printed payslip."""
+        total_days = self.total_days or 0
+        working_days = self.working_days or 0
+        paid_days = self.paid_days or 0
+        if not total_days:
+            return 0.0
+        if not working_days:
+            return round2(total_days if paid_days else 0)
+        return round2(min(total_days, total_days * paid_days / working_days))
 
     @property
     def employee_name(self):

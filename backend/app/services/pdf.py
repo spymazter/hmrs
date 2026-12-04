@@ -39,22 +39,6 @@ def _number_text(value) -> str:
     return str(int(number)) if number.is_integer() else f"{number:g}"
 
 
-def _net_days_paid(payslip) -> float:
-    """Calendar days paid, matching NOD on the printed slip.
-
-    Payroll still prorates by working days; NDP expresses that same paid
-    portion on the calendar-month basis used by the salary statement.
-    """
-    total_days = payslip.total_days or 0
-    working_days = payslip.working_days or 0
-    paid_days = payslip.paid_days or 0
-    if not total_days:
-        return 0
-    if not working_days:
-        return round2(total_days if paid_days else 0)
-    return round2(min(total_days, total_days * paid_days / working_days))
-
-
 def _two_digits(number: int) -> str:
     if number < 20:
         return ONES[number]
@@ -160,7 +144,7 @@ def generate_payslip_pdf(payslip, db) -> str:
     info = [
         ["Ref. No.", ref_no, "Employee Name:", emp.full_name if emp else ""],
         ["PF. No.", getattr(emp, "pf_number", "") or "", "ESI No.", getattr(emp, "esi_number", "") or ""],
-        ["NOD", _number_text(payslip.total_days), "NDP", _number_text(_net_days_paid(payslip))],
+        ["NOD", _number_text(payslip.total_days), "NDP", _number_text(payslip.net_days_paid)],
         ["Designation", emp.designation_name if emp else "", "UAN", getattr(emp, "uan", "") or ""],
         ["LOP", _number_text(getattr(payslip, "lop_days", 0)), "", ""],
     ]
