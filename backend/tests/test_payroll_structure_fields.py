@@ -109,3 +109,14 @@ def test_payroll_can_process_only_employees_with_structures(monkeypatch, tmp_pat
         assert slips[0].gross_salary > 0
     finally:
         db.close()
+
+
+def test_amount_in_words_uses_indian_numbering():
+    from app.services.pdf import _amount_in_words
+
+    assert _amount_in_words(77236) == (
+        "Rupees Seventy Seven Thousand Two Hundred Thirty Six Only"
+    )
+    assert _amount_in_words(15287.20) == (
+        "Rupees Fifteen Thousand Two Hundred Eighty Seven and Twenty Paise Only"
+    )

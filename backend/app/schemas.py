@@ -286,6 +286,9 @@ class EmployeeBase(BaseModel):
     father_or_spouse_name: Optional[str] = None
     pan_number: Optional[str] = None
     aadhaar_number: Optional[str] = None
+    pf_number: Optional[str] = None
+    esi_number: Optional[str] = None
+    uan: Optional[str] = None
     bank_name: Optional[str] = None
     bank_account: Optional[str] = None
     bank_ifsc: Optional[str] = None
@@ -327,6 +330,9 @@ class EmployeeUpdate(BaseModel):
     father_or_spouse_name: Optional[str] = None
     pan_number: Optional[str] = None
     aadhaar_number: Optional[str] = None
+    pf_number: Optional[str] = None
+    esi_number: Optional[str] = None
+    uan: Optional[str] = None
     bank_name: Optional[str] = None
     bank_account: Optional[str] = None
     bank_ifsc: Optional[str] = None

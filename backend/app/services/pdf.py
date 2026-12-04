@@ -1,19 +1,88 @@
 """Salary slip PDF generation."""
 
+import html
 import os
 
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (
+    Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+)
 
 from app.config import settings
+from app.models import AppSetting
 from app.utils import round2
+
+COMPANY_KEYS = ("company_name", "company_address", "signatory_name", "signatory_designation")
+
+ONES = (
+    "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+    "Seventeen", "Eighteen", "Nineteen",
+)
+TENS = ("", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety")
 
 
 def _money(value) -> str:
     return f"{round2(value):,.2f}"
+
+
+def _text(value) -> str:
+    return html.escape(str(value or ""), quote=False)
+
+
+def _number_text(value) -> str:
+    number = float(value or 0)
+    return str(int(number)) if number.is_integer() else f"{number:g}"
+
+
+def _two_digits(number: int) -> str:
+    if number < 20:
+        return ONES[number]
+    return TENS[number // 10] + (f" {ONES[number % 10]}" if number % 10 else "")
+
+
+def _indian_words(number: int) -> str:
+    if number == 0:
+        return "Zero"
+    parts = []
+    crore, number = divmod(number, 10_000_000)
+    lakh, number = divmod(number, 100_000)
+    thousand, number = divmod(number, 1_000)
+    hundred, number = divmod(number, 100)
+    if crore:
+        parts.append(f"{_indian_words(crore)} Crore")
+    if lakh:
+        parts.append(f"{_two_digits(lakh)} Lakh")
+    if thousand:
+        parts.append(f"{_two_digits(thousand)} Thousand")
+    if hundred:
+        parts.append(f"{_two_digits(hundred)} Hundred")
+    if number:
+        parts.append(_two_digits(number))
+    return " ".join(parts)
+
+
+def _amount_in_words(value) -> str:
+    amount = round2(value or 0)
+    rupees = int(amount)
+    paise = int(round((amount - rupees) * 100))
+    if paise == 100:
+        rupees += 1
+        paise = 0
+    words = f"Rupees {_indian_words(rupees)}"
+    if paise:
+        words += f" and {_indian_words(paise)} Paise"
+    return f"{words} Only"
+
+
+def _company_settings(db) -> dict[str, str]:
+    rows = db.query(AppSetting).filter(AppSetting.key.in_(COMPANY_KEYS)).all()
+    values = {row.key: row.value or "" for row in rows}
+    return {key: values.get(key, "") for key in COMPANY_KEYS}
 
 
 def generate_payslip_pdf(payslip, db) -> str:
@@ -25,72 +94,90 @@ def generate_payslip_pdf(payslip, db) -> str:
     path = os.path.join(settings.PDF_DIR, filename)
 
     styles = getSampleStyleSheet()
-    title = ParagraphStyle(
-        "TitleCustom", parent=styles["Title"], fontSize=18,
-        textColor=colors.HexColor("#312e81"), spaceAfter=2,
+    company_style = ParagraphStyle(
+        "CompanyName", parent=styles["Normal"], fontName="Helvetica-Bold",
+        fontSize=13, leading=16, alignment=TA_CENTER, textColor=colors.black,
     )
-    subtitle = ParagraphStyle(
-        "Sub", parent=styles["Normal"], fontSize=9,
-        textColor=colors.HexColor("#64748b"), alignment=1,
+    address_style = ParagraphStyle(
+        "CompanyAddress", parent=styles["Normal"], fontSize=8.5, leading=11,
+        alignment=TA_CENTER, textColor=colors.black,
     )
-    normal = ParagraphStyle("NormalSmall", parent=styles["Normal"], fontSize=9)
-    heading = ParagraphStyle(
-        "HeadingSmall", parent=styles["Normal"], fontSize=11,
-        textColor=colors.HexColor("#312e81"), spaceBefore=8, spaceAfter=4,
+    slip_title_style = ParagraphStyle(
+        "SlipTitle", parent=styles["Normal"], fontName="Helvetica-Bold",
+        fontSize=10.5, leading=13, alignment=TA_CENTER, textColor=colors.black,
     )
+    small = ParagraphStyle(
+        "Small", parent=styles["Normal"], fontSize=8.5, leading=11,
+        alignment=TA_LEFT, textColor=colors.black,
+    )
+    centered_small = ParagraphStyle(
+        "CenteredSmall", parent=small, alignment=TA_CENTER,
+    )
+    signature_style = ParagraphStyle(
+        "Signature", parent=small, alignment=TA_RIGHT,
+    )
+
+    company = _company_settings(db)
+    company_name = company.get("company_name") or "HRMS"
+    company_address = company.get("company_address") or ""
 
     doc = SimpleDocTemplate(
         path, pagesize=A4,
-        leftMargin=18 * mm, rightMargin=18 * mm,
-        topMargin=15 * mm, bottomMargin=15 * mm,
+        leftMargin=15 * mm, rightMargin=15 * mm,
+        topMargin=15 * mm, bottomMargin=12 * mm,
         title=f"Salary Slip - {safe_code} - {period.name}",
     )
-    story = [
-        Paragraph("HRMS PAYROLL", title),
-        Paragraph("Salary Slip / Payslip", subtitle),
-        Spacer(1, 8 * mm),
+
+    story = [Paragraph(_text(company_name), company_style)]
+    if company_address:
+        story.append(Paragraph(_text(company_address), address_style))
+    story += [
+        Spacer(1, 6 * mm),
+        Paragraph(
+            _text(f"Pay Slip for the month of {period.start_date.strftime('%b/%Y')}"),
+            slip_title_style,
+        ),
+        Spacer(1, 5 * mm),
     ]
 
+    ref_no = (emp.device_user_id if emp else "") or (emp.employee_code if emp else "")
     info = [
-        ["Employee Name", emp.full_name if emp else "-", "Employee Code", emp.employee_code if emp else "-"],
-        ["Department", emp.department_name if emp and emp.department_name else "-", "Designation", emp.designation_name if emp and emp.designation_name else "-"],
-        ["Pay Period", period.name, "Working Days", str(payslip.working_days)],
-        ["Days Present", str(payslip.days_present), "Paid Days", str(payslip.paid_days)],
-        ["LOP Days", str(getattr(payslip, "lop_days", 0) or 0), "LOP Amount", _money(getattr(payslip, "lop_amount", 0) or 0)],
+        ["Ref. No.", ref_no, "Employee Name:", emp.full_name if emp else ""],
+        ["PF. No.", getattr(emp, "pf_number", "") or "", "ESI No.", getattr(emp, "esi_number", "") or ""],
+        ["NOD", _number_text(payslip.total_days), "NDP", _number_text(payslip.paid_days)],
+        ["Designation", emp.designation_name if emp else "", "UAN", getattr(emp, "uan", "") or ""],
+        ["LOP", _number_text(getattr(payslip, "lop_days", 0)), "", ""],
     ]
-    info_table = Table(info, colWidths=[32 * mm, 55 * mm, 32 * mm, 55 * mm])
+    info_table = Table(info, colWidths=[30 * mm, 60 * mm, 32 * mm, 58 * mm])
     info_table.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
-        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
-        ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#f1f5f9")),
-        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
-        ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 9),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
     ]))
-    story += [info_table, Paragraph("Earnings & Deductions", heading)]
+    story += [info_table, Spacer(1, 6 * mm)]
 
     earnings = [
-        ("Basic", payslip.basic),
+        ("BASIC", payslip.basic),
         ("DA", getattr(payslip, "da", 0) or 0),
         ("HRA", payslip.hra),
-        ("Conveyance", getattr(payslip, "conveyance", 0) or 0),
-        ("Medical Allowance", getattr(payslip, "medical_allowance", 0) or 0),
-        ("Special Allowance", getattr(payslip, "special_allowance", 0) or 0),
-        ("Other Allowances", payslip.allowances),
+        ("CONVEYANCE", getattr(payslip, "conveyance", 0) or 0),
+        ("MED.ALLOW", getattr(payslip, "medical_allowance", 0) or 0),
+        ("SPECIAL ALLOW", getattr(payslip, "special_allowance", 0) or 0),
+        ("OTHER ALLOWANCES", payslip.allowances),
     ]
     deductions = [
-        ("Provident Fund", payslip.provident_fund),
+        ("PF", payslip.provident_fund),
         ("ESI", payslip.esi),
-        ("Professional Tax", payslip.professional_tax),
-        ("Income Tax", payslip.income_tax),
-        ("Other Deductions", payslip.other_deductions),
+        ("PT", payslip.professional_tax),
+        ("INCOME TAX", payslip.income_tax),
+        ("OTHER DEDUCTIONS", payslip.other_deductions),
     ]
-    if (getattr(payslip, "lop_days", 0) or 0) > 0:
-        deductions.append(("LOP (full-day, prorated)", getattr(payslip, "lop_amount", 0) or 0))
+    earnings = [(label, amount) for label, amount in earnings if round2(amount or 0)]
+    deductions = [(label, amount) for label, amount in deductions if round2(amount or 0)]
+
     rows = [["Earnings", "Amount", "Deductions", "Amount"]]
     for index in range(max(len(earnings), len(deductions))):
         e_name, e_amount = earnings[index] if index < len(earnings) else ("", "")
@@ -99,42 +186,51 @@ def generate_payslip_pdf(payslip, db) -> str:
             e_name, _money(e_amount) if e_name else "",
             d_name, _money(d_amount) if d_name else "",
         ])
-    rows.append(["Gross Salary", _money(payslip.gross_salary), "Total Deductions", _money(payslip.total_deductions)])
+    rows.append([
+        "Total", _money(payslip.gross_salary),
+        "Total", _money(payslip.total_deductions),
+    ])
+    rows.append(["Net Pay", _money(payslip.net_salary), "", ""])
 
-    table = Table(rows, colWidths=[52 * mm, 35 * mm, 52 * mm, 35 * mm])
+    table = Table(rows, colWidths=[34 * mm, 52 * mm, 48 * mm, 46 * mm])
     table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#312e81")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTNAME", (0, -2), (-1, -1), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 9),
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
         ("ALIGN", (1, 0), (1, -1), "RIGHT"),
         ("ALIGN", (3, 0), (3, -1), "RIGHT"),
-        ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#eef2ff")),
-        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
     ]))
-    story.append(table)
-    story.append(Spacer(1, 5 * mm))
+    story += [table, Spacer(1, 4 * mm)]
 
-    net_table = Table(
-        [[Paragraph("<b>NET PAY FOR THE MONTH</b>", normal), Paragraph(f"<b>Rs. {_money(payslip.net_salary)}</b>", normal)]],
-        colWidths=[110 * mm, 64 * mm],
+    story.append(Paragraph(
+        f"<b>In Words</b>&nbsp;&nbsp;&nbsp;{_text(_amount_in_words(payslip.net_salary))}",
+        small,
+    ))
+    story.append(Spacer(1, 10 * mm))
+
+    signature = Table(
+        [["", Paragraph("Signature", signature_style)]],
+        colWidths=[120 * mm, 60 * mm],
     )
-    net_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#dcfce7")),
-        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#16a34a")),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+    signature.setStyle(TableStyle([
+        ("LINEABOVE", (1, 0), (1, 0), 0.5, colors.black),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
     ]))
     story += [
-        net_table,
-        Spacer(1, 16 * mm),
-        Paragraph("This is a computer-generated salary slip and does not require a signature.", normal),
-        Spacer(1, 10 * mm),
-        Table([["Authorised Signatory", "Employee Signature"]], colWidths=[87 * mm, 87 * mm]),
+        signature,
+        Spacer(1, 4 * mm),
+        Paragraph(
+            "System Generated Pay Slip Signature Not Required",
+            centered_small,
+        ),
     ]
     doc.build(story)
 

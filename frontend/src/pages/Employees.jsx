@@ -13,7 +13,8 @@ const STATUS_OPTIONS = [
 const GENDER_OPTIONS = ['Male', 'Female', 'Other'].map((v) => ({ value: v, label: v }))
 const HR_FIELDS = [
   'ctc', 'probation_months', 'confirmation_date', 'father_or_spouse_name',
-  'pan_number', 'aadhaar_number', 'bank_name', 'bank_account', 'bank_ifsc',
+  'pan_number', 'aadhaar_number', 'pf_number', 'esi_number', 'uan',
+  'bank_name', 'bank_account', 'bank_ifsc',
 ]
 
 const EMPTY = {
@@ -22,7 +23,8 @@ const EMPTY = {
   department_id: '', designation_id: '', shift_id: '', shift_group_id: '', location_id: '', manager_id: '',
   nominee_name: '', nominee_relationship: '',
   ctc: '', probation_months: '', confirmation_date: '', father_or_spouse_name: '',
-  pan_number: '', aadhaar_number: '', bank_name: '', bank_account: '', bank_ifsc: '',
+  pan_number: '', aadhaar_number: '', pf_number: '', esi_number: '', uan: '',
+  bank_name: '', bank_account: '', bank_ifsc: '',
   create_login: false, login_password: 'emp123',
 }
 
@@ -229,6 +231,9 @@ export default function Employees() {
               <Field label="Confirmation date"><input type="date" value={form.confirmation_date || ''} onChange={(e) => setForm({ ...form, confirmation_date: e.target.value })} /></Field>
               <Field label="PAN number"><input value={form.pan_number || ''} onChange={(e) => setForm({ ...form, pan_number: e.target.value })} placeholder="—" /></Field>
               <Field label="Aadhaar number"><input value={form.aadhaar_number || ''} onChange={(e) => setForm({ ...form, aadhaar_number: e.target.value })} placeholder="—" /></Field>
+              <Field label="PF number"><input value={form.pf_number || ''} onChange={(e) => setForm({ ...form, pf_number: e.target.value })} placeholder="—" /></Field>
+              <Field label="ESI number"><input value={form.esi_number || ''} onChange={(e) => setForm({ ...form, esi_number: e.target.value })} placeholder="—" /></Field>
+              <Field label="UAN"><input value={form.uan || ''} onChange={(e) => setForm({ ...form, uan: e.target.value })} placeholder="—" /></Field>
               <Field label="Bank name"><input value={form.bank_name || ''} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} placeholder="—" /></Field>
               <Field label="Bank account number"><input value={form.bank_account || ''} onChange={(e) => setForm({ ...form, bank_account: e.target.value })} placeholder="—" /></Field>
               <Field label="Bank IFSC"><input value={form.bank_ifsc || ''} onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value })} placeholder="—" /></Field>
