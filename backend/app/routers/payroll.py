@@ -27,7 +27,8 @@ router = APIRouter(prefix="/api/payroll", tags=["Payroll"])
 
 # Salary structure import/export ---------------------------------------------
 SALARY_HEADERS = [
-    "Employee Code", "Employee Name", "Employee ID", "Effective From",
+    "Employee Code", "Employee Name", "Employee ID",
+    "PF No.", "ESI No.", "UAN", "Effective From",
     "Basic", "DA", "HRA", "Conveyance", "Medical Allowance", "Special Allowance",
     "Provident Fund", "ESI", "Professional Tax", "Income Tax",
     "Other Earnings", "Other Deductions",
@@ -39,6 +40,11 @@ COLUMN_ALIASES = {
     "enrollmentno": "employee_code", "uid": "employee_code",
     "employeeid": "employee_id", "empid": "employee_id",
     "employeename": "employee_name", "name": "employee_name",
+    "pfno": "pf_number", "pfnumber": "pf_number", "pfaccountno": "pf_number",
+    "pfaccountnumber": "pf_number", "providentfundno": "pf_number",
+    "providentfundnumber": "pf_number",
+    "esino": "esi_number", "esinumber": "esi_number",
+    "uan": "uan", "universalaccountnumber": "uan",
     "effectivefrom": "effective_from", "effectivedate": "effective_from",
     "fromdate": "effective_from", "date": "effective_from",
     "basic": "basic", "basicsalary": "basic", "basicpay": "basic",
@@ -77,6 +83,21 @@ def _number(value) -> float:
     if not text:
         return 0.0
     return round2(float(text))
+
+
+def _identifier(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def _apply_statutory_fields(employee, row: dict) -> None:
+    for field in ("pf_number", "esi_number", "uan"):
+        value = _identifier(row.get(field))
+        if value:
+            setattr(employee, field, value)
 
 
 def _effective_date(value):
@@ -135,6 +156,9 @@ def _structure_rows(db: Session, include_demo: bool = False) -> list[dict]:
             "Employee Code": item.employee_code or "",
             "Employee Name": item.employee_name or "",
             "Employee ID": item.employee_id,
+            "PF No.": _identifier(item.employee.pf_number) if item.employee else "",
+            "ESI No.": _identifier(item.employee.esi_number) if item.employee else "",
+            "UAN": _identifier(item.employee.uan) if item.employee else "",
             "Effective From": item.effective_from.isoformat() if item.effective_from else "",
             "Basic": item.basic or 0,
             "DA": item.da or 0,
@@ -348,6 +372,7 @@ async def import_structures(
             employee = _find_employee(db, row)
             if not employee:
                 raise ValueError(f"Employee not found for code '{row.get('employee_code') or row.get('employee_id') or ''}'")
+            _apply_statutory_fields(employee, row)
             values = {field: _number(row.get(field)) for field in NUMERIC_FIELDS}
             values["other_earnings"] = _parse_items(row.get("other_earnings"))
             values["other_deductions"] = _parse_items(row.get("other_deductions"))

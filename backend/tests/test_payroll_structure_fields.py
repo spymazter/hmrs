@@ -19,6 +19,9 @@ def test_salary_structure_import_aliases_match_headers():
         "Conveyance": 1600,
         "Medical Allowance": 1250,
         "Special Allowance": 5000,
+        "PF No.": "PF-001",
+        "ESI No.": "ESI-001",
+        "UAN": "100000000001",
     })
     assert row == {
         "basic": 30000,
@@ -27,9 +30,54 @@ def test_salary_structure_import_aliases_match_headers():
         "conveyance": 1600,
         "medical_allowance": 1250,
         "special_allowance": 5000,
+        "pf_number": "PF-001",
+        "esi_number": "ESI-001",
+        "uan": "100000000001",
     }
-    for header in ("Basic", "DA", "HRA", "Conveyance", "Medical Allowance", "Special Allowance"):
+    for header in (
+        "Basic", "DA", "HRA", "Conveyance", "Medical Allowance",
+        "Special Allowance", "PF No.", "ESI No.", "UAN",
+    ):
         assert header in payroll_router.SALARY_HEADERS
+
+
+def test_structure_export_includes_employee_statutory_numbers():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        employee.pf_number = "PF-001"
+        employee.esi_number = "ESI-001"
+        employee.uan = "100000000001"
+        db.add(SalaryStructure(
+            employee_id=employee.id, effective_from=date(2026, 1, 1), basic=1000,
+        ))
+        db.commit()
+
+        rows = payroll_router._structure_rows(db, include_demo=True)
+        row = next(r for r in rows if r["Employee Code"] == employee.employee_code)
+        assert row["PF No."] == "PF-001"
+        assert row["ESI No."] == "ESI-001"
+        assert row["UAN"] == "100000000001"
+    finally:
+        db.close()
+
+
+def test_import_updates_statutory_numbers_without_clearing_blanks():
+    employee = Employee(
+        employee_code="STAT-1", first_name="Statutory",
+        pf_number="OLD-PF", esi_number="OLD-ESI", uan="OLD-UAN",
+    )
+
+    payroll_router._apply_statutory_fields(employee, {
+        "pf_number": " NEW-PF ",
+        "esi_number": "",
+        "uan": None,
+    })
+
+    assert employee.pf_number == "NEW-PF"
+    assert employee.esi_number == "OLD-ESI"
+    assert employee.uan == "OLD-UAN"
 
 
 def test_new_earnings_flow_into_payslip_totals(monkeypatch, tmp_path):
