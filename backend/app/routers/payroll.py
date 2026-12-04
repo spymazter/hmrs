@@ -55,7 +55,7 @@ COLUMN_ALIASES = {
     "specialallowance": "special_allowance", "splallowance": "special_allowance",
     "special": "special_allowance",
     "conveyance": "conveyance", "conveyanceallowance": "conveyance",
-    "transportallowance": "conveyance",
+    "transportallowance": "conveyance", "conv": "conveyance",
     "providentfund": "provident_fund", "pf": "provident_fund", "provident": "provident_fund",
     "esi": "esi", "employerstateinsurance": "esi",
     "professionaltax": "professional_tax", "pt": "professional_tax",
@@ -146,12 +146,23 @@ def _serialize_items(value) -> str:
     )
 
 
-def _structure_rows(db: Session, include_demo: bool = False) -> list[dict]:
+def _structure_rows(
+    db: Session, include_demo: bool = False, latest_only: bool = True,
+) -> list[dict]:
     query = db.query(SalaryStructure).join(Employee)
     if not include_demo:
         query = query.filter(Employee.employee_code.like("DEV-%"))
+    query = query.order_by(
+        Employee.employee_code,
+        SalaryStructure.effective_from.desc().nullslast(),
+        SalaryStructure.id.desc(),
+    )
     rows = []
-    for item in query.order_by(Employee.employee_code).all():
+    seen: set[int] = set()
+    for item in query.all():
+        if latest_only and item.employee_id in seen:
+            continue
+        seen.add(item.employee_id)
         rows.append({
             "Employee Code": item.employee_code or "",
             "Employee Name": item.employee_name or "",
@@ -334,11 +345,19 @@ def download_structure_template(
 def export_structures(
     format: str = "csv",
     include_demo: bool = False,
+    latest_only: bool = True,
     db: Session = Depends(get_db),
     _=Depends(require("payroll.view", "payroll.manage")),
 ):
-    """Export current salary structures (live DEV-* records by default)."""
-    return _download_rows(_structure_rows(db, include_demo), "salary_structures", format)
+    """Export salary structures.
+
+    By default each employee appears once, using their latest effective
+    structure, so versioned structures do not produce duplicate rows.
+    Pass ``latest_only=false`` to export the full history.
+    """
+    return _download_rows(
+        _structure_rows(db, include_demo, latest_only), "salary_structures", format,
+    )
 
 
 @router.post("/structures/import")

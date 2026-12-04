@@ -168,3 +168,36 @@ def test_amount_in_words_uses_indian_numbering():
     assert _amount_in_words(15287.20) == (
         "Rupees Fifteen Thousand Two Hundred Eighty Seven and Twenty Paise Only"
     )
+
+
+def test_conv_header_maps_to_conveyance():
+    row = payroll_router._normalize_row({"Employee Code": "DEV-1", "CONV": 1600})
+    assert row == {"employee_code": "DEV-1", "conveyance": 1600}
+
+
+def test_structure_export_uses_latest_structure_per_employee():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        db.add(SalaryStructure(
+            employee_id=employee.id, effective_from=date(2025, 1, 1),
+            basic=1000, conveyance=100,
+        ))
+        db.add(SalaryStructure(
+            employee_id=employee.id, effective_from=date(2026, 1, 1),
+            basic=2000, conveyance=200,
+        ))
+        db.commit()
+
+        rows = payroll_router._structure_rows(db, include_demo=True)
+        mine = [r for r in rows if r["Employee Code"] == employee.employee_code]
+        assert len(mine) == 1
+        assert mine[0]["Conveyance"] == 200
+
+        all_rows = payroll_router._structure_rows(
+            db, include_demo=True, latest_only=False,
+        )
+        assert len([r for r in all_rows if r["Employee Code"] == employee.employee_code]) == 2
+    finally:
+        db.close()
