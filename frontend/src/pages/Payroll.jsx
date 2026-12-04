@@ -35,6 +35,7 @@ export default function Payroll() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [skipMissingStructures, setSkipMissingStructures] = useState(false)
   const [periodModal, setPeriodModal] = useState(false)
   const [newPeriod, setNewPeriod] = useState({ month: new Date().getMonth() + 1, year: new Date().getFullYear() })
   const [structureModal, setStructureModal] = useState(false)
@@ -71,10 +72,12 @@ export default function Payroll() {
     try {
       const r = await api.post('/payroll/process', {
         period_id: period.id, scope: 'device', replace_existing: true,
+        skip_missing: skipMissingStructures,
       })
       setNotice(
         `${r.data.processed} live salary slips generated for ${r.data.period}` +
-        (r.data.removed_existing ? ` · ${r.data.removed_existing} demo slip(s) removed` : '')
+        (r.data.removed_existing ? ` · ${r.data.removed_existing} demo slip(s) removed` : '') +
+        (r.data.skipped_missing ? ` · ${r.data.skipped_missing} employee(s) skipped (no salary structure)` : '')
       ); load()
     } catch (err) { setError(errorMessage(err)) } finally { setBusy(false) }
   }
@@ -195,7 +198,12 @@ export default function Payroll() {
       </div>
 
       {tab === 'periods' && (
-        <Card title="Payroll periods">
+        <Card title="Payroll periods" actions={
+          <label className="field-inline" style={{ cursor: 'pointer' }}>
+            <input type="checkbox" checked={skipMissingStructures} onChange={(e) => setSkipMissingStructures(e.target.checked)} />
+            Process only employees with salary structures
+          </label>
+        }>
           <DataTable rows={periods} emptyText="No payroll periods yet" columns={[
             { label: 'Period', render: (r) => <><span className="strong">{r.name}</span><span className="sub">{r.start_date} → {r.end_date}</span></> },
             { label: 'Status', render: (r) => <Badge status={r.status} /> },

@@ -46,6 +46,7 @@ def process_payroll(
     period: PayrollPeriod,
     scope: str = "device",
     replace_existing: bool = True,
+    skip_missing: bool = False,
 ) -> dict:
     if scope not in ("device", "all"):
         raise ValueError("Unknown payroll scope")
@@ -62,12 +63,16 @@ def process_payroll(
         raise ValueError("No active employees found for this payroll scope")
 
     missing = [emp for emp in employees if not structure_for(db, emp, period)]
-    if missing:
+    if missing and not skip_missing:
         examples = ", ".join(f"{e.employee_code} ({e.full_name})" for e in missing[:5])
         raise ValueError(
             f"Salary structures are missing for {len(missing)} employees "
             f"({examples}{'…' if len(missing) > 5 else ''}). Import salary data first."
         )
+    if skip_missing:
+        employees = [emp for emp in employees if structure_for(db, emp, period)]
+        if not employees:
+            raise ValueError("No employees with salary structures found for this payroll scope")
 
     records = (
         db.query(AttendanceRecord)
@@ -205,4 +210,5 @@ def process_payroll(
         "period": period.name,
         "scope": scope,
         "removed_existing": removed,
+        "skipped_missing": len(missing) if skip_missing else 0,
     }

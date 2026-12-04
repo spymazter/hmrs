@@ -734,6 +734,8 @@ class ProcessPayrollRequest(BaseModel):
     # all    = every active employee (including seeded demo records)
     scope: str = "device"
     replace_existing: bool = True
+    # When true, process only employees that have a salary structure and report skipped ones.
+    skip_missing: bool = False
 
 
 class PayslipDownloadRequest(BaseModel):

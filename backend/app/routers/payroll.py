@@ -415,6 +415,7 @@ def process(payload: ProcessPayrollRequest, db: Session = Depends(get_db), _=Dep
             db, period,
             scope=payload.scope,
             replace_existing=payload.replace_existing,
+            skip_missing=payload.skip_missing,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc))
