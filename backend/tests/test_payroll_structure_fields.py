@@ -2,7 +2,7 @@
 
 import asyncio
 import io
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from fastapi import UploadFile
@@ -10,7 +10,7 @@ from fastapi import UploadFile
 from app.config import settings
 from app.models import AttendanceRecord, Employee, PayrollPeriod, Payslip, SalaryStructure
 from app.routers import payroll as payroll_router
-from app.services.payroll import process_payroll
+from app.services.payroll import process_payroll, working_days_in_period
 from conftest import sample_db
 
 
@@ -39,7 +39,7 @@ def test_salary_structure_import_aliases_match_headers():
     }
     for header in (
         "Basic", "DA", "HRA", "Conveyance", "Medical Allowance",
-        "Special Allowance", "PF No.", "ESI No.", "UAN",
+        "Special Allowance", "PF No.", "ESI No.", "UAN", "TDS",
     ):
         assert header in payroll_router.SALARY_HEADERS
 
@@ -62,6 +62,173 @@ def test_structure_export_includes_employee_statutory_numbers():
         assert row["PF No."] == "PF-001"
         assert row["ESI No."] == "ESI-001"
         assert row["UAN"] == "100000000001"
+    finally:
+        db.close()
+
+
+def test_tds_header_exports_and_imports_income_tax():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        db.add(SalaryStructure(
+            employee_id=employee.id, effective_from=date(2026, 1, 1),
+            income_tax=1250,
+        ))
+        db.commit()
+
+        row = next(
+            r for r in payroll_router._structure_rows(db, include_demo=True)
+            if r["Employee Code"] == employee.employee_code
+        )
+        assert row["TDS"] == 1250
+        assert "Income Tax" not in row
+
+        normalized = payroll_router._normalize_row({"TDS": 2500})
+        assert normalized == {"income_tax": 2500}
+        assert payroll_router._normalize_row({"Income Tax": 750}) == {"income_tax": 750}
+    finally:
+        db.close()
+
+
+def test_professional_fee_exports_net_salary_and_tds():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        db.add(SalaryStructure(
+            employee_id=employee.id, effective_from=date(2026, 1, 1),
+            is_professional_fee=True, professional_charges=100000,
+            tds_percentage=10,
+        ))
+        db.commit()
+
+        row = next(
+            r for r in payroll_router._structure_rows(db, include_demo=True)
+            if r["Employee Code"] == employee.employee_code
+        )
+        assert row["Professional Fees"] == 100000
+        assert row["Professional Fees TDS %"] == 10
+        assert row["TDS"] == 10000
+        assert payroll_router._structure_tds(
+            db.query(SalaryStructure).filter_by(employee_id=employee.id).one()
+        ) == 10000
+    finally:
+        db.close()
+
+
+def test_professional_fee_import_defaults_tds_to_ten_percent():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        content = (
+            "Employee Code,Effective From,Professional Fees\n"
+            f"{employee.employee_code},2026-09-01,100000\n"
+        )
+        result = asyncio.run(payroll_router.import_structures(
+            _upload_csv(content), False, db, None,
+        ))
+
+        assert result["errors"] == []
+        structure = db.query(SalaryStructure).filter(
+            SalaryStructure.employee_id == employee.id,
+            SalaryStructure.effective_from == date(2026, 9, 1),
+        ).one()
+        assert structure.is_professional_fee is True
+        assert structure.professional_charges == 100000
+        assert structure.tds_percentage == 10
+    finally:
+        db.close()
+
+
+def test_professional_fee_payroll_uses_net_plus_tds(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "PDF_DIR", str(tmp_path))
+    _, Session = sample_db()
+    db = Session()
+    try:
+        period = PayrollPeriod(
+            name="October 2026", month=10, year=2026,
+            start_date=date(2026, 10, 1), end_date=date(2026, 10, 31),
+        )
+        db.add(period)
+        db.flush()
+        employee = db.query(Employee).filter(Employee.status == "active").first()
+        db.add(SalaryStructure(
+            employee_id=employee.id, effective_from=date(2026, 1, 1),
+            is_professional_fee=True, professional_charges=100000,
+            tds_percentage=10,
+        ))
+        working = working_days_in_period(db, period)
+        current = period.start_date
+        while current <= period.end_date:
+            if current.weekday() < 5:
+                db.add(AttendanceRecord(
+                    employee_id=employee.id, record_date=current, status="present",
+                ))
+            current += timedelta(days=1)
+        db.commit()
+
+        process_payroll(
+            db, period, scope="all", replace_existing=True, skip_missing=True,
+        )
+        slip = db.query(Payslip).filter(
+            Payslip.period_id == period.id,
+            Payslip.employee_id == employee.id,
+        ).one()
+
+        assert slip.paid_days == working
+        assert slip.professional_charges == 100000
+        assert slip.basic == 0
+        assert slip.provident_fund == 0
+        assert slip.income_tax == 10000
+        assert slip.gross_salary == 110000
+        assert slip.total_deductions == 10000
+        assert slip.net_salary == 100000
+        assert slip.pdf_filename
+        assert (tmp_path / slip.pdf_filename).exists()
+    finally:
+        db.close()
+
+
+def test_professional_fee_manual_tds_overrides_percentage(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "PDF_DIR", str(tmp_path))
+    _, Session = sample_db()
+    db = Session()
+    try:
+        period = PayrollPeriod(
+            name="October 2026", month=10, year=2026,
+            start_date=date(2026, 10, 1), end_date=date(2026, 10, 31),
+        )
+        db.add(period)
+        db.flush()
+        employee = db.query(Employee).filter(Employee.status == "active").first()
+        db.add(SalaryStructure(
+            employee_id=employee.id, effective_from=date(2026, 1, 1),
+            is_professional_fee=True, professional_charges=100000,
+            tds_percentage=10, income_tax=5000,
+        ))
+        current = period.start_date
+        while current <= period.end_date:
+            if current.weekday() < 5:
+                db.add(AttendanceRecord(
+                    employee_id=employee.id, record_date=current, status="present",
+                ))
+            current += timedelta(days=1)
+        db.commit()
+
+        process_payroll(
+            db, period, scope="all", replace_existing=True, skip_missing=True,
+        )
+        slip = db.query(Payslip).filter(
+            Payslip.period_id == period.id,
+            Payslip.employee_id == employee.id,
+        ).one()
+
+        assert slip.income_tax == 5000
+        assert slip.gross_salary == 105000
+        assert slip.total_deductions == 5000
+        assert slip.net_salary == 100000
     finally:
         db.close()
 

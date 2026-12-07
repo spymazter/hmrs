@@ -159,20 +159,25 @@ def generate_payslip_pdf(payslip, db) -> str:
     ]))
     story += [info_table, Spacer(1, 6 * mm)]
 
-    earnings = [
-        ("BASIC", payslip.basic),
-        ("DA", getattr(payslip, "da", 0) or 0),
-        ("HRA", payslip.hra),
-        ("CONVEYANCE", getattr(payslip, "conveyance", 0) or 0),
-        ("MED.ALLOW", getattr(payslip, "medical_allowance", 0) or 0),
-        ("SPECIAL ALLOW", getattr(payslip, "special_allowance", 0) or 0),
-        ("OTHER ALLOWANCES", payslip.allowances),
-    ]
+    if getattr(payslip, "professional_charges", 0):
+        # Professional fees are entered as a net amount; the earnings line
+        # carries net + TDS so gross and net still reconcile.
+        earnings = [("PROFESSIONAL FEES", payslip.gross_salary)]
+    else:
+        earnings = [
+            ("BASIC", payslip.basic),
+            ("DA", getattr(payslip, "da", 0) or 0),
+            ("HRA", payslip.hra),
+            ("CONVEYANCE", getattr(payslip, "conveyance", 0) or 0),
+            ("MED.ALLOW", getattr(payslip, "medical_allowance", 0) or 0),
+            ("SPECIAL ALLOW", getattr(payslip, "special_allowance", 0) or 0),
+            ("OTHER ALLOWANCES", payslip.allowances),
+        ]
     deductions = [
         ("PF", payslip.provident_fund),
         ("ESI", payslip.esi),
         ("PT", payslip.professional_tax),
-        ("INCOME TAX", payslip.income_tax),
+        ("TDS", payslip.income_tax),
         ("OTHER DEDUCTIONS", payslip.other_deductions),
     ]
     earnings = [(label, amount) for label, amount in earnings if round2(amount or 0)]

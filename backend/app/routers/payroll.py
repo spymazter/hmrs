@@ -31,7 +31,8 @@ SALARY_HEADERS = [
     "Employee Code", "Employee Name", "Employee ID",
     "PF No.", "ESI No.", "UAN", "Effective From",
     "Basic", "DA", "HRA", "Conveyance", "Medical Allowance", "Special Allowance",
-    "Provident Fund", "ESI", "Professional Tax", "Income Tax",
+    "Provident Fund", "ESI", "Professional Tax", "TDS",
+    "Professional Fees", "Professional Fees TDS %",
     "Other Earnings", "Other Deductions",
 ]
 
@@ -61,13 +62,22 @@ COLUMN_ALIASES = {
     "esi": "esi", "employerstateinsurance": "esi",
     "professionaltax": "professional_tax", "pt": "professional_tax",
     "incometax": "income_tax", "tds": "income_tax", "tax": "income_tax",
+    "professionalfeestds": "tds_percentage", "professionalfeestdspercent": "tds_percentage",
+    "professionalfeestdsrate": "tds_percentage", "tdspercentage": "tds_percentage",
+    "tdsrate": "tds_percentage",
+    "professionalfees": "professional_charges", "professionalcharges": "professional_charges",
+    "professionalfeesnet": "professional_charges", "professionalchargesnet": "professional_charges",
+    "netsalary": "professional_charges", "professionalfee": "professional_charges",
+    "professionalfeesmode": "is_professional_fee",
+    "isprofessionalfee": "is_professional_fee", "professionalmode": "is_professional_fee",
     "otherearnings": "other_earnings", "allowances": "other_earnings",
     "otherdeductions": "other_deductions", "deductions": "other_deductions",
 }
 
 NUMERIC_FIELDS = (
     "basic", "da", "hra", "conveyance", "medical_allowance", "special_allowance",
-    "provident_fund", "esi", "professional_tax", "income_tax",
+    "provident_fund", "esi", "professional_tax", "income_tax", "tds_percentage",
+    "professional_charges",
 )
 
 
@@ -92,6 +102,19 @@ def _identifier(value) -> str:
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     return str(value).strip()
+
+
+def _boolean(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None or value == "":
+        return False
+    if isinstance(value, (int, float)):
+        return value != 0
+    return str(value).strip().lower() in {
+        "1", "true", "yes", "y", "on", "professional", "professional fee",
+        "professional fees",
+    }
 
 
 def _apply_statutory_fields(employee, row: dict) -> None:
@@ -147,6 +170,30 @@ def _serialize_items(value) -> str:
     )
 
 
+def _structure_gross(item: SalaryStructure) -> float:
+    return round2(
+        (item.basic or 0) + (item.da or 0) + (item.hra or 0)
+        + (item.conveyance or 0) + (item.medical_allowance or 0)
+        + (item.special_allowance or 0)
+        + sum((entry.get("amount") or 0) for entry in (item.other_earnings or []))
+    )
+
+
+def _structure_tds(item: SalaryStructure) -> float:
+    """TDS shown on export: a manual amount wins, else the percentage applies.
+
+    Professional-fee structures use the entered net salary as the base so the
+    percentage never inflates or reduces the net pay.
+    """
+    if item.income_tax:
+        return round2(item.income_tax)
+    percentage = item.tds_percentage or (10 if item.is_professional_fee else 0)
+    if not percentage:
+        return 0.0
+    base = round2(item.professional_charges or 0) if item.is_professional_fee else _structure_gross(item)
+    return round2(base * percentage / 100)
+
+
 def _structure_rows(
     db: Session, include_demo: bool = False, latest_only: bool = True,
 ) -> list[dict]:
@@ -181,7 +228,9 @@ def _structure_rows(
             "Provident Fund": item.provident_fund or 0,
             "ESI": item.esi or 0,
             "Professional Tax": item.professional_tax or 0,
-            "Income Tax": item.income_tax or 0,
+            "TDS": _structure_tds(item),
+            "Professional Fees": item.professional_charges or 0,
+            "Professional Fees TDS %": item.tds_percentage or 0,
             "Other Earnings": _serialize_items(item.other_earnings),
             "Other Deductions": _serialize_items(item.other_deductions),
         })
@@ -423,6 +472,14 @@ async def import_structures(
             values = {field: _number(row.get(field)) for field in NUMERIC_FIELDS}
             values["other_earnings"] = _parse_items(row.get("other_earnings"))
             values["other_deductions"] = _parse_items(row.get("other_deductions"))
+            # A professional-fee row carries its net salary in Professional
+            # Fees; an explicit mode column can also switch it on.
+            is_professional = _boolean(row.get("is_professional_fee")) or (
+                values.get("professional_charges") or 0
+            ) > 0
+            values["is_professional_fee"] = is_professional
+            if is_professional and not values.get("tds_percentage"):
+                values["tds_percentage"] = 10
             effective_from = _effective_date(row.get("effective_from"))
 
             existing = find_structure(employee.id, effective_from)

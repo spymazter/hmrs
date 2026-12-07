@@ -142,7 +142,8 @@ def process_payroll(
 
         # LOP is reflected through paid_days (so it is never deducted twice).
         # Store the corresponding money value as a transparent payslip line item.
-        full_gross = (
+        is_professional = bool(structure.is_professional_fee)
+        full_gross = round2(structure.professional_charges or 0) if is_professional else (
             (structure.basic or 0) + (structure.da or 0) + (structure.hra or 0)
             + (structure.conveyance or 0) + (structure.medical_allowance or 0)
             + (structure.special_allowance or 0)
@@ -151,28 +152,55 @@ def process_payroll(
         emp_lop_days = len(lop_days.get(emp.id, set()))
         lop_amount = round2(full_gross * emp_lop_days / working_days)
 
-        basic = round2((structure.basic or 0) * factor)
-        da = round2((structure.da or 0) * factor)
-        hra = round2((structure.hra or 0) * factor)
-        conveyance = round2((structure.conveyance or 0) * factor)
-        medical_allowance = round2((structure.medical_allowance or 0) * factor)
-        special_allowance = round2((structure.special_allowance or 0) * factor)
-        allowances = round2(
-            sum((item.get("amount") or 0) for item in (structure.other_earnings or [])) * factor
-        )
-        gross = round2(
-            basic + da + hra + conveyance + medical_allowance + special_allowance + allowances
-        )
-
-        pf = round2((structure.provident_fund or 0) * factor)
-        esi = round2((structure.esi or 0) * factor)
-        other_deductions = round2(
-            sum((item.get("amount") or 0) for item in (structure.other_deductions or [])) * factor
-        )
-        professional_tax = round2(structure.professional_tax or 0) if paid_days > 0 else 0
-        income_tax = round2(structure.income_tax or 0) if paid_days > 0 else 0
-        total_deductions = round2(pf + esi + professional_tax + income_tax + other_deductions)
-        net = round2(gross - total_deductions)
+        if is_professional:
+            # Professional fees hold the net salary. TDS comes out of that
+            # net-based amount, and gross is net + TDS so the slip reconciles.
+            professional_charges = round2((structure.professional_charges or 0) * factor)
+            basic = da = hra = conveyance = 0
+            medical_allowance = special_allowance = allowances = 0
+            pf = esi = professional_tax = other_deductions = 0
+            if paid_days <= 0:
+                income_tax = 0
+            elif structure.income_tax:
+                income_tax = round2(structure.income_tax or 0)
+            else:
+                percentage = structure.tds_percentage or 10
+                income_tax = round2(professional_charges * percentage / 100)
+            gross = round2(professional_charges + income_tax)
+            total_deductions = income_tax
+            net = professional_charges
+        else:
+            professional_charges = 0
+            basic = round2((structure.basic or 0) * factor)
+            da = round2((structure.da or 0) * factor)
+            hra = round2((structure.hra or 0) * factor)
+            conveyance = round2((structure.conveyance or 0) * factor)
+            medical_allowance = round2((structure.medical_allowance or 0) * factor)
+            special_allowance = round2((structure.special_allowance or 0) * factor)
+            allowances = round2(
+                sum((item.get("amount") or 0) for item in (structure.other_earnings or [])) * factor
+            )
+            gross = round2(
+                basic + da + hra + conveyance + medical_allowance + special_allowance + allowances
+            )
+            pf = round2((structure.provident_fund or 0) * factor)
+            esi = round2((structure.esi or 0) * factor)
+            other_deductions = round2(
+                sum((item.get("amount") or 0) for item in (structure.other_deductions or [])) * factor
+            )
+            professional_tax = round2(structure.professional_tax or 0) if paid_days > 0 else 0
+            if paid_days <= 0:
+                income_tax = 0
+            elif structure.income_tax:
+                income_tax = round2(structure.income_tax or 0)
+            elif structure.tds_percentage:
+                income_tax = round2(gross * structure.tds_percentage / 100)
+            else:
+                income_tax = 0
+            total_deductions = round2(
+                pf + esi + professional_tax + income_tax + other_deductions
+            )
+            net = round2(gross - total_deductions)
 
         values = dict(
             total_days=(period.end_date - period.start_date).days + 1,
@@ -183,7 +211,8 @@ def process_payroll(
             lop_amount=lop_amount,
             basic=basic, da=da, hra=hra, conveyance=conveyance,
             medical_allowance=medical_allowance, special_allowance=special_allowance,
-            allowances=allowances, gross_salary=gross,
+            allowances=allowances, professional_charges=professional_charges,
+            gross_salary=gross,
             provident_fund=pf, esi=esi, professional_tax=professional_tax,
             income_tax=income_tax, other_deductions=other_deductions,
             total_deductions=total_deductions, net_salary=net,

@@ -652,6 +652,9 @@ class SalaryStructure(Base):
     esi = Column(Float, default=0)
     professional_tax = Column(Float, default=0)
     income_tax = Column(Float, default=0)
+    tds_percentage = Column(Float, default=0)  # professional fees TDS rate
+    is_professional_fee = Column(Boolean, default=False)
+    professional_charges = Column(Float, default=0)
     other_deductions = Column(JSON, default=list)  # [{name, amount}]
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
@@ -688,6 +691,7 @@ class Payslip(Base):
     medical_allowance = Column(Float, default=0)
     special_allowance = Column(Float, default=0)
     allowances = Column(Float, default=0)
+    professional_charges = Column(Float, default=0)
     gross_salary = Column(Float, default=0)
     provident_fund = Column(Float, default=0)
     esi = Column(Float, default=0)

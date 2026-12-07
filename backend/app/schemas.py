@@ -704,6 +704,9 @@ class SalaryStructureBase(BaseModel):
     esi: float = 0
     professional_tax: float = 0
     income_tax: float = 0
+    tds_percentage: float = 0
+    is_professional_fee: bool = False
+    professional_charges: float = 0
     other_deductions: list[dict] = []
 
 
@@ -724,6 +727,9 @@ class SalaryStructureUpdate(BaseModel):
     esi: Optional[float] = None
     professional_tax: Optional[float] = None
     income_tax: Optional[float] = None
+    tds_percentage: Optional[float] = None
+    is_professional_fee: Optional[bool] = None
+    professional_charges: Optional[float] = None
     other_deductions: Optional[list[dict]] = None
 
 
@@ -773,6 +779,7 @@ class PayslipOut(ORMBase):
     medical_allowance: float
     special_allowance: float
     allowances: float
+    professional_charges: float = 0
     gross_salary: float
     provident_fund: float
     esi: float

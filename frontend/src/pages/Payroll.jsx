@@ -12,16 +12,27 @@ const EMPTY_STRUCTURE = {
   employee_id: '', effective_from: new Date().toISOString().slice(0, 10), basic: 0, da: 0,
   hra: 0, conveyance: 0, medical_allowance: 0, special_allowance: 0,
   other_earnings: [], provident_fund: 0, esi: 0, professional_tax: 0, income_tax: 0,
-  other_deductions: [],
+  tds_percentage: 0, is_professional_fee: false, professional_charges: 0, other_deductions: [],
 }
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
-const structureGross = (row) => (
-  (row.basic || 0) + (row.da || 0) + (row.hra || 0) + (row.conveyance || 0)
-  + (row.medical_allowance || 0) + (row.special_allowance || 0)
-  + (row.other_earnings || []).reduce((sum, item) => sum + (Number(item?.amount) || 0), 0)
-)
+const professionalTds = (row) => {
+  if (!row.is_professional_fee) return 0
+  const manual = Number(row.income_tax) || 0
+  if (manual) return manual
+  const percentage = Number(row.tds_percentage) || 10
+  return (Number(row.professional_charges) || 0) * percentage / 100
+}
+
+const structureGross = (row) => {
+  if (row.is_professional_fee) return (Number(row.professional_charges) || 0) + professionalTds(row)
+  return (
+    (row.basic || 0) + (row.da || 0) + (row.hra || 0) + (row.conveyance || 0)
+    + (row.medical_allowance || 0) + (row.special_allowance || 0)
+    + (row.other_earnings || []).reduce((sum, item) => sum + (Number(item?.amount) || 0), 0)
+  )
+}
 
 export default function Payroll() {
   const { has } = useAuth()
@@ -244,12 +255,14 @@ export default function Payroll() {
           <DataTable rows={structures} emptyText="No live salary structures — import salary data or use the template" columns={[
             { label: 'Employee', render: (r) => <><span className="strong">{r.employee_name}</span><span className="sub">{r.employee_code}</span></> },
             { label: 'Effective from', render: (r) => r.effective_from || '—' },
-            { label: 'Basic', render: (r) => money(r.basic) },
-            { label: 'DA', render: (r) => money(r.da) },
-            { label: 'HRA', render: (r) => money(r.hra) },
-            { label: 'Conveyance', render: (r) => money(r.conveyance) },
-            { label: 'Medical Allowance', render: (r) => money(r.medical_allowance) },
-            { label: 'Special Allowance', render: (r) => money(r.special_allowance) },
+            { label: 'Type', render: (r) => r.is_professional_fee ? <><span className="strong">Professional fees</span><span className="sub">{money(r.professional_charges)} net</span></> : 'Regular' },
+            { label: 'Basic', render: (r) => r.is_professional_fee ? '—' : money(r.basic) },
+            { label: 'DA', render: (r) => r.is_professional_fee ? '—' : money(r.da) },
+            { label: 'HRA', render: (r) => r.is_professional_fee ? '—' : money(r.hra) },
+            { label: 'Conveyance', render: (r) => r.is_professional_fee ? '—' : money(r.conveyance) },
+            { label: 'Medical Allowance', render: (r) => r.is_professional_fee ? '—' : money(r.medical_allowance) },
+            { label: 'Special Allowance', render: (r) => r.is_professional_fee ? '—' : money(r.special_allowance) },
+            { label: 'TDS', render: (r) => money(r.is_professional_fee ? professionalTds(r) : r.income_tax) },
             { label: 'Gross', render: (r) => money(structureGross(r)) },
             { label: 'Actions', className: 'text-right', render: (r) => <button className="btn btn-outline btn-sm" onClick={() => openStructure(r)}>Edit</button> },
           ]} />
@@ -300,13 +313,43 @@ export default function Payroll() {
           <Field label="Employee" full><SearchableSelect value={structure.employee_id} onChange={(v) => setStructure({ ...structure, employee_id: v })} options={employees.map((e) => ({ value: e.id, label: `${e.employee_code} — ${e.full_name || `${e.first_name} ${e.last_name}`}` }))} placeholder="Select employee" disabled={!!editingStructure} /></Field>
           <Field label="Effective from"><input type="date" value={structure.effective_from || ''} onChange={(e) => setStructure({ ...structure, effective_from: e.target.value })} /></Field>
           <div />
+          <label className="field-inline" style={{ gridColumn: '1 / -1', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={!!structure.is_professional_fee}
+              onChange={(e) => {
+                const enabled = e.target.checked
+                setStructure({
+                  ...structure,
+                  is_professional_fee: enabled,
+                  tds_percentage: enabled && !Number(structure.tds_percentage) ? 10 : structure.tds_percentage,
+                })
+              }}
+            />
+            Professional fees
+          </label>
+          {structure.is_professional_fee && (
+            <>
+              <Field label="Professional fees (net salary)">
+                <input type="number" step="0.01" value={structure.professional_charges || 0} onChange={(e) => setStructure({ ...structure, professional_charges: +e.target.value })} />
+              </Field>
+              <Field label="TDS %">
+                <input type="number" step="0.01" value={structure.tds_percentage ?? 10} onChange={(e) => setStructure({ ...structure, tds_percentage: +e.target.value })} />
+              </Field>
+            </>
+          )}
+          <div className="sub" style={{ gridColumn: '1 / -1' }}>
+            {structure.is_professional_fee
+              ? 'Gross = professional fees (net) + TDS. Net pay stays at the professional fee amount.'
+              : 'Regular salary components. Enable Professional fees to pay a fixed net amount with TDS.'}
+          </div>
           {[
             ['basic', 'Basic'], ['da', 'DA'], ['hra', 'HRA'],
             ['conveyance', 'Conveyance'], ['medical_allowance', 'Medical Allowance'],
             ['special_allowance', 'Special Allowance'],
             ['provident_fund', 'Provident fund'], ['esi', 'ESI'],
             ['professional_tax', 'Professional tax'], ['income_tax', 'Income tax'],
-          ].map(([key, label]) => <Field key={key} label={label}><input type="number" step="0.01" value={structure[key] || 0} onChange={(e) => setStructure({ ...structure, [key]: +e.target.value })} /></Field>)}
+          ].map(([key, label]) => <Field key={key} label={key === 'income_tax' && structure.is_professional_fee ? 'TDS amount (optional)' : label}><input type="number" step="0.01" disabled={structure.is_professional_fee && key !== 'income_tax'} value={structure[key] || 0} onChange={(e) => setStructure({ ...structure, [key]: +e.target.value })} /></Field>)}
         </div>
       </Modal>}
 

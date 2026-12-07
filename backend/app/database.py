@@ -124,10 +124,14 @@ _COLUMN_MIGRATIONS = {
         "special_allowance": "FLOAT DEFAULT 0",
         "lop_days": "FLOAT DEFAULT 0",
         "lop_amount": "FLOAT DEFAULT 0",
+        "professional_charges": "FLOAT DEFAULT 0",
     },
     "salary_structures": {
         "da": "FLOAT DEFAULT 0",
         "medical_allowance": "FLOAT DEFAULT 0",
+        "tds_percentage": "FLOAT DEFAULT 0",
+        "is_professional_fee": "BOOLEAN DEFAULT 0",
+        "professional_charges": "FLOAT DEFAULT 0",
     },
 }
 
