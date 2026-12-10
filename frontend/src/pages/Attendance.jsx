@@ -45,8 +45,9 @@ const lastWorkingDaysStart = (count = 7) => {
 }
 
 export default function Attendance() {
-  const { has } = useAuth()
+  const { has, user } = useAuth()
   const canManage = has('attendance.manage')
+  const canManualPunch = Boolean(user?.is_admin)
   const canViewAll = has('employee.view')
   const [searchParams] = useSearchParams()
   const location = useLocation()
@@ -221,11 +222,11 @@ export default function Attendance() {
   return (
     <>
       <PageHead title="Attendance" subtitle="Raw punches and computed daily attendance records"
-        actions={canManage ? <>
-          {tab === 'records' && <button className="btn btn-outline" disabled={recomputing} onClick={openRecompute} title="Check current shift groups and rosters, then apply the changes">
+        actions={(canManage || canManualPunch) ? <>
+          {canManage && tab === 'records' && <button className="btn btn-outline" disabled={recomputing} onClick={openRecompute} title="Check current shift groups and rosters, then apply the changes">
             <RefreshCw size={15} /> Recompute
           </button>}
-          <button className="btn btn-primary" onClick={() => setPunchModal(true)}><Plus size={15} /> Manual punch</button>
+          {canManualPunch && <button className="btn btn-primary" onClick={() => setPunchModal(true)}><Plus size={15} /> Manual punch</button>}
         </> : null} />
       <Notice type="error">{error}</Notice><Notice type="success">{notice}</Notice>
       <div className="tabs" style={{ border: 'none', marginBottom: 16 }}>
@@ -304,7 +305,7 @@ export default function Attendance() {
         </div>
       </Modal>}
 
-      {canManage && <Modal open={punchModal} onClose={() => setPunchModal(false)} title="Add manual punch"
+      {canManualPunch && <Modal open={punchModal} onClose={() => setPunchModal(false)} title="Add manual punch"
         footer={<><button className="btn btn-outline" onClick={() => setPunchModal(false)}>Cancel</button><button className="btn btn-primary" onClick={addPunch}>Add punch</button></>}>
         <div className="form-grid">
           <Field label="Employee" full><SearchableSelect value={punch.employee_id} onChange={(v) => setPunch({ ...punch, employee_id: v })} options={employees.map((e) => ({ value: e.id, label: `${e.employee_code} — ${e.first_name} ${e.last_name}` }))} placeholder="Select employee" /></Field>

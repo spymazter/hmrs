@@ -5,7 +5,7 @@ from fastapi.responses import Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from app.auth import get_current_user, require, scoped_employee_ids
+from app.auth import get_current_user, require, require_admin, scoped_employee_ids
 from app.config import settings
 from app.database import get_db
 from app.models import AttendanceRecord, Designation, Employee, PunchLog, User
@@ -122,7 +122,7 @@ def list_logs(
 
 
 @router.post("/logs", response_model=PunchOut, status_code=201)
-def create_punch(payload: PunchCreate, db: Session = Depends(get_db), _=Depends(require("attendance.manage"))):
+def create_punch(payload: PunchCreate, db: Session = Depends(get_db), _=Depends(require_admin)):
     emp = db.query(Employee).get(payload.employee_id)
     if not emp:
         raise HTTPException(404, "Employee not found")
