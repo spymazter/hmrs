@@ -56,6 +56,22 @@ def datetime_to_hours(a: datetime, b: datetime) -> float:
     return round2((b - a).total_seconds() / 3600)
 
 
+def tds_settings(structure) -> tuple[float, float]:
+    """Return (manual TDS amount, TDS percentage) for a salary structure.
+
+    Uploads sometimes put the TDS *amount* in the ``Professional Fees TDS %``
+    column. A percentage cannot exceed 100, so larger values are treated as a
+    manual TDS amount with the default 10% rate recorded for reference.
+    """
+    raw = structure.tds_percentage or 0
+    manual = structure.income_tax or 0
+    if raw > 100:
+        return (manual or raw), 10
+    if raw:
+        return manual, raw
+    return manual, (10 if getattr(structure, "is_professional_fee", False) else 0)
+
+
 def to_csv(rows: list[dict], filename: str, fieldnames: list[str] | None = None):
     fields = fieldnames or (list(rows[0].keys()) if rows else [])
     if not fields:

@@ -17,11 +17,12 @@ from app.database import get_db
 from app.models import Employee, PayrollPeriod, Payslip, SalaryStructure
 from app.schemas import (
     PayrollPeriodCreate, PayrollPeriodOut, PayrollPeriodUpdate, PayslipDownloadRequest,
-    PayslipOut, ProcessPayrollRequest, SalaryStructureCreate, SalaryStructureOut,
+    PayslipOut, ProcessPayrollRequest, RecomputePayrollRequest,
+    SalaryStructureCreate, SalaryStructureOut,
     SalaryStructureUpdate,
 )
 from app.services.payroll import process_payroll
-from app.utils import month_bounds, parse_date, round2, to_csv
+from app.utils import month_bounds, parse_date, round2, tds_settings, to_csv
 
 router = APIRouter(prefix="/api/payroll", tags=["Payroll"])
 
@@ -185,9 +186,9 @@ def _structure_tds(item: SalaryStructure) -> float:
     Professional-fee structures use the entered net salary as the base so the
     percentage never inflates or reduces the net pay.
     """
-    if item.income_tax:
-        return round2(item.income_tax)
-    percentage = item.tds_percentage or (10 if item.is_professional_fee else 0)
+    manual, percentage = tds_settings(item)
+    if manual:
+        return round2(manual)
     if not percentage:
         return 0.0
     base = round2(item.professional_charges or 0) if item.is_professional_fee else _structure_gross(item)
@@ -230,7 +231,7 @@ def _structure_rows(
             "Professional Tax": item.professional_tax or 0,
             "TDS": _structure_tds(item),
             "Professional Fees": item.professional_charges or 0,
-            "Professional Fees TDS %": item.tds_percentage or 0,
+            "Professional Fees TDS %": tds_settings(item)[1] or 0,
             "Other Earnings": _serialize_items(item.other_earnings),
             "Other Deductions": _serialize_items(item.other_deductions),
         })
@@ -480,6 +481,10 @@ async def import_structures(
             values["is_professional_fee"] = is_professional
             if is_professional and not values.get("tds_percentage"):
                 values["tds_percentage"] = 10
+            if values.get("tds_percentage", 0) > 100:
+                # A TDS amount landed in the percentage column.
+                values["income_tax"] = values.get("income_tax") or values["tds_percentage"]
+                values["tds_percentage"] = 10
             effective_from = _effective_date(row.get("effective_from"))
 
             existing = find_structure(employee.id, effective_from)
@@ -553,6 +558,27 @@ def process(payload: ProcessPayrollRequest, db: Session = Depends(get_db), _=Dep
             scope=payload.scope,
             replace_existing=payload.replace_existing,
             skip_missing=payload.skip_missing,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/recompute")
+def recompute(payload: RecomputePayrollRequest, db: Session = Depends(get_db), _=Depends(require("payroll.manage"))):
+    """Recalculate a period's slips, adding newly added employees with structures.
+
+    Existing slips (including ones already marked paid) are kept and refreshed;
+    only employees with salary structures are processed.
+    """
+    period = db.query(PayrollPeriod).get(payload.period_id)
+    if not period:
+        raise HTTPException(404, "Payroll period not found")
+    if period.status == "paid":
+        raise HTTPException(400, "This period has already been marked as paid")
+    try:
+        return process_payroll(
+            db, period,
+            scope="device", replace_existing=False, skip_missing=True,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc))

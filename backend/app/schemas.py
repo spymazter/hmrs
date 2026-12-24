@@ -750,6 +750,10 @@ class ProcessPayrollRequest(BaseModel):
     skip_missing: bool = False
 
 
+class RecomputePayrollRequest(BaseModel):
+    period_id: int
+
+
 class PayslipDownloadRequest(BaseModel):
     # Empty means "all periods available to this user".
     period_ids: list[int] = []

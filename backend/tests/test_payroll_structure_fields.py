@@ -5,7 +5,7 @@ import io
 from datetime import date, timedelta
 
 import pytest
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 
 from app.config import settings
 from app.models import AttendanceRecord, Employee, PayrollPeriod, Payslip, SalaryStructure
@@ -233,6 +233,88 @@ def test_professional_fee_manual_tds_overrides_percentage(monkeypatch, tmp_path)
         db.close()
 
 
+def test_recompute_adds_newly_added_employee_and_keeps_existing_slips(monkeypatch, tmp_path):
+    from app.schemas import ProcessPayrollRequest, RecomputePayrollRequest
+
+    monkeypatch.setattr(settings, "PDF_DIR", str(tmp_path))
+    _, Session = sample_db()
+    db = Session()
+    try:
+        period = PayrollPeriod(
+            name="October 2026", month=10, year=2026,
+            start_date=date(2026, 10, 1), end_date=date(2026, 10, 31),
+        )
+        db.add(period)
+        db.flush()
+        first, second = db.query(Employee).order_by(Employee.id).limit(2).all()
+        first.employee_code = "DEV-001"
+        second.employee_code = "DEV-002"
+        db.add(SalaryStructure(
+            employee_id=first.id, effective_from=date(2026, 1, 1),
+            basic=30000, professional_tax=200,
+        ))
+        db.commit()
+
+        initial = payroll_router.process(
+            ProcessPayrollRequest(
+                period_id=period.id, scope="device",
+                replace_existing=True, skip_missing=True,
+            ),
+            db, None,
+        )
+        assert initial["processed"] == 1
+        assert initial["created"] == 1
+
+        first_slip = db.query(Payslip).filter_by(period_id=period.id, employee_id=first.id).one()
+        first_slip.status = "paid"
+        db.add(SalaryStructure(
+            employee_id=second.id, effective_from=date(2026, 1, 1),
+            basic=20000, professional_tax=200,
+        ))
+        db.add(AttendanceRecord(
+            employee_id=second.id, record_date=date(2026, 10, 5), status="present",
+        ))
+        db.commit()
+
+        result = payroll_router.recompute(
+            RecomputePayrollRequest(period_id=period.id), db, None,
+        )
+        assert result["processed"] == 2
+        assert result["created"] == 1
+        assert result["removed_existing"] == 0
+
+        db.refresh(first_slip)
+        assert first_slip.status == "paid"
+        added = db.query(Payslip).filter_by(period_id=period.id, employee_id=second.id).one()
+        assert added.gross_salary > 0
+        assert added.pdf_filename
+        assert (tmp_path / added.pdf_filename).exists()
+    finally:
+        db.close()
+
+
+def test_recompute_rejects_paid_period():
+    from app.schemas import RecomputePayrollRequest
+
+    _, Session = sample_db()
+    db = Session()
+    try:
+        period = PayrollPeriod(
+            name="October 2026", month=10, year=2026,
+            start_date=date(2026, 10, 1), end_date=date(2026, 10, 31),
+            status="paid",
+        )
+        db.add(period)
+        db.commit()
+        with pytest.raises(HTTPException) as exc:
+            payroll_router.recompute(
+                RecomputePayrollRequest(period_id=period.id), db, None,
+            )
+        assert exc.value.status_code == 400
+    finally:
+        db.close()
+
+
 def test_import_updates_statutory_numbers_without_clearing_blanks():
     employee = Employee(
         employee_code="STAT-1", first_name="Statutory",
@@ -338,6 +420,31 @@ def test_amount_in_words_uses_indian_numbering():
     assert _amount_in_words(15287.20) == (
         "Rupees Fifteen Thousand Two Hundred Eighty Seven and Twenty Paise Only"
     )
+    assert _amount_in_words(-0.01) == "Minus Rupees Zero and One Paise Only"
+
+
+def test_tds_amount_in_percentage_column_is_treated_as_amount():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        structure = SalaryStructure(
+            employee_id=employee.id, effective_from=date(2026, 1, 1),
+            is_professional_fee=True, professional_charges=290000,
+            tds_percentage=29000,
+        )
+        db.add(structure)
+        db.commit()
+
+        assert payroll_router._structure_tds(structure) == 29000
+        row = next(
+            r for r in payroll_router._structure_rows(db, include_demo=True)
+            if r["Employee Code"] == employee.employee_code
+        )
+        assert row["TDS"] == 29000
+        assert row["Professional Fees TDS %"] == 10
+    finally:
+        db.close()
 
 
 def test_net_days_paid_matches_calendar_month_for_full_attendance():

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Calculator, CheckCircle2, Download, FileSpreadsheet, Plus, Upload, Wallet } from 'lucide-react'
+import { Calculator, CheckCircle2, Download, FileSpreadsheet, Plus, RefreshCw, Upload, Wallet } from 'lucide-react'
 import api, { errorMessage } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { Badge, Card, DataTable, Field, Modal, Notice, PageHead, SearchableSelect, Stat } from '../components/ui'
@@ -21,8 +21,9 @@ const professionalTds = (row) => {
   if (!row.is_professional_fee) return 0
   const manual = Number(row.income_tax) || 0
   if (manual) return manual
-  const percentage = Number(row.tds_percentage) || 10
-  return (Number(row.professional_charges) || 0) * percentage / 100
+  const rawPercentage = Number(row.tds_percentage) || 10
+  if (rawPercentage > 100) return rawPercentage
+  return (Number(row.professional_charges) || 0) * rawPercentage / 100
 }
 
 const structureGross = (row) => {
@@ -96,6 +97,20 @@ export default function Payroll() {
   const markPaid = async (slip) => {
     try { await api.post(`/payroll/payslips/${slip.id}/mark-paid`); setNotice('Marked as paid'); load() }
     catch (err) { setError(errorMessage(err)) }
+  }
+
+  const recomputeSlips = async () => {
+    const period = periods.find((p) => p.id === selectedPeriod) || periods[0]
+    if (!period) { setError('Create a payroll period before recomputing'); return }
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const r = await api.post('/payroll/recompute', { period_id: period.id })
+      setNotice(
+        `Recomputed ${r.data.processed} live salary slips for ${r.data.period}` +
+        (r.data.created ? ` · ${r.data.created} new slip(s) added` : ' · no new slips') +
+        (r.data.skipped_missing ? ` · ${r.data.skipped_missing} employee(s) skipped (no salary structure)` : '')
+      ); load()
+    } catch (err) { setError(errorMessage(err)) } finally { setBusy(false) }
   }
 
   const download = async (slip) => {
@@ -276,6 +291,9 @@ export default function Payroll() {
               <SearchableSelect value={selectedPeriod} onChange={setSelectedPeriod} options={periods.map((p) => ({ value: p.id, label: p.name }))} placeholder="All periods" style={{ width: 220 }} />
             </div>
             <button className="btn btn-outline btn-sm" onClick={openDownloadModal}><Download size={14} /> Download multiple months</button>
+            {!selfService && <button className="btn btn-outline btn-sm" disabled={busy || !periods.length} onClick={recomputeSlips} title="Recalculate the selected period (or latest period) and add newly added employees with salary structures">
+              <RefreshCw size={14} /> Recompute
+            </button>}
           </div>
           <div className={`grid grid-${selfService ? 2 : 3}`} style={{ marginBottom: 16 }}>
             <Stat icon={<Wallet size={19} />} label="Salary slips" value={payslips.length} />

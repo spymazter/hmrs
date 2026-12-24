@@ -46,6 +46,8 @@ def _two_digits(number: int) -> str:
 
 
 def _indian_words(number: int) -> str:
+    if number < 0:
+        return f"Minus {_indian_words(-number)}"
     if number == 0:
         return "Zero"
     parts = []
@@ -68,12 +70,14 @@ def _indian_words(number: int) -> str:
 
 def _amount_in_words(value) -> str:
     amount = round2(value or 0)
+    prefix = "Minus " if amount < 0 else ""
+    amount = abs(amount)
     rupees = int(amount)
     paise = int(round((amount - rupees) * 100))
     if paise == 100:
         rupees += 1
         paise = 0
-    words = f"Rupees {_indian_words(rupees)}"
+    words = f"{prefix}Rupees {_indian_words(rupees)}"
     if paise:
         words += f" and {_indian_words(paise)} Paise"
     return f"{words} Only"

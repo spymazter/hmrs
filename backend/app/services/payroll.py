@@ -9,7 +9,7 @@ from app.models import (
     Payslip, SalaryStructure,
 )
 from app.services.pdf import generate_payslip_pdf
-from app.utils import round2
+from app.utils import round2, tds_settings
 
 
 def working_days_in_period(db: Session, period: PayrollPeriod) -> int:
@@ -127,6 +127,7 @@ def process_payroll(
         for p in db.query(Payslip).filter(Payslip.period_id == period.id).all()
     }
     processed = 0
+    created = 0
 
     for emp in employees:
         emp_records = records_by_emp.get(emp.id, [])
@@ -155,16 +156,16 @@ def process_payroll(
         if is_professional:
             # Professional fees hold the net salary. TDS comes out of that
             # net-based amount, and gross is net + TDS so the slip reconciles.
-            professional_charges = round2((structure.professional_charges or 0) * factor)
+            professional_charges = max(0.0, round2((structure.professional_charges or 0) * factor))
             basic = da = hra = conveyance = 0
             medical_allowance = special_allowance = allowances = 0
             pf = esi = professional_tax = other_deductions = 0
+            manual_tds, percentage = tds_settings(structure)
             if paid_days <= 0:
                 income_tax = 0
-            elif structure.income_tax:
-                income_tax = round2(structure.income_tax or 0)
+            elif manual_tds:
+                income_tax = round2(manual_tds)
             else:
-                percentage = structure.tds_percentage or 10
                 income_tax = round2(professional_charges * percentage / 100)
             gross = round2(professional_charges + income_tax)
             total_deductions = income_tax
@@ -189,18 +190,20 @@ def process_payroll(
                 sum((item.get("amount") or 0) for item in (structure.other_deductions or [])) * factor
             )
             professional_tax = round2(structure.professional_tax or 0) if paid_days > 0 else 0
+            manual_tds, percentage = tds_settings(structure)
             if paid_days <= 0:
                 income_tax = 0
-            elif structure.income_tax:
-                income_tax = round2(structure.income_tax or 0)
-            elif structure.tds_percentage:
-                income_tax = round2(gross * structure.tds_percentage / 100)
+            elif manual_tds:
+                income_tax = round2(manual_tds)
+            elif percentage:
+                income_tax = round2(gross * percentage / 100)
             else:
                 income_tax = 0
             total_deductions = round2(
                 pf + esi + professional_tax + income_tax + other_deductions
             )
-            net = round2(gross - total_deductions)
+            gross = max(0.0, gross)
+            net = max(0.0, round2(gross - total_deductions))
 
         values = dict(
             total_days=(period.end_date - period.start_date).days + 1,
@@ -228,6 +231,7 @@ def process_payroll(
             db.add(payslip)
             db.flush()
             existing[emp.id] = payslip
+            created += 1
         generate_payslip_pdf(payslip, db)
         processed += 1
 
@@ -235,6 +239,7 @@ def process_payroll(
     db.commit()
     return {
         "processed": processed,
+        "created": created,
         "working_days": working_days,
         "period": period.name,
         "scope": scope,
