@@ -62,6 +62,21 @@ Source code: **https://github.com/spymazter/hmrs**. The local `docker compose up
 
 Implement and verify every change on the local Docker **UAT** instance first. After UAT verification, commit/push the source, publish the updated multi-arch image (when publishing is requested), and update production at `192.168.20.7` without deleting its persistent data volume.
 
+### GitHub UAT → production workflow
+
+- **Local UAT build, test and deploy**: run `./scripts/uat.sh all` (or `test`, `deploy`). It builds an immutable `spymazter/hmrs:uat-<git-sha>` image, runs `pytest` in an ephemeral container, then recreates the local `hrms` container on `http://localhost:7090` from that image while preserving `hrms_hrms-data`, and waits for `/api/health` to become healthy.
+- **CI on GitHub** (`.github/workflows/ci.yml`): every push to `main` / pull request runs backend pytest, frontend build, and a fresh-install Docker smoke test (`/api/health` + default admin login). Merge only green changes.
+- **Release and production patch** (`.github/workflows/release.yml`): push a version tag (`git tag -a v1.2.3 -m "v1.2.3" && git push origin v1.2.3`) or run **Release and production patch** manually from the Actions tab. Requires repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. It publishes multi-arch `spymazter/hmrs:v1.2.3` and `spymazter/hmrs:latest`, and creates a GitHub Release containing:
+  - `hrms-v1.2.3-prod.patch` — unified source patch from the previous release tag to this release (can be inspected/applied with `git apply`).
+  - `deploy-manifest.txt` — commit, image tag, Docker Hub digest and production deploy/rollback commands.
+- **Production deploy at `192.168.20.7`**: take a production backup first (System & backups), then on the production host pull the exact release image and recreate the container without deleting its volume:
+  ```bash
+  docker pull spymazter/hmrs:v1.2.3
+  HRMS_IMAGE=spymazter/hmrs:v1.2.3 docker compose up -d --no-build --force-recreate
+  curl -fsS http://192.168.20.7/api/health
+  ```
+  UAT uses the exact code tested locally; use the source `.patch` from the GitHub Release when you need to review or apply the change to a source checkout, or roll back by deploying the previous release tag.
+
 ## Default login
 
 | Login | Password | Access |

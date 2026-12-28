@@ -1,0 +1,123 @@
+name: Release and production patch
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version/tag (for example v1.2.3)"
+        required: true
+        type: string
+      base_tag:
+        description: "Optional base tag for the production patch (defaults to previous tag)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build-push:
+    needs: ci
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and publish multi-arch image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            spymazter/hmrs:${{ env.RELEASE_VERSION }}
+            spymazter/hmrs:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  production-patch:
+    needs: build-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create production patch and manifest
+        id: meta
+        env:
+          INPUT_BASE: ${{ inputs.base_tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_BASE:-}" ]; then
+            BASE="$INPUT_BASE"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            BASE="$(git describe --tags --abbrev=0 "${RELEASE_VERSION}^" 2>/dev/null || true)"
+          else
+            BASE="$(git describe --tags --abbrev=0 HEAD 2>/dev/null || true)"
+          fi
+          if [ -z "$BASE" ]; then
+            BASE="$(git hash-object -t tree /dev/null)"
+          fi
+          PATCH="hrms-${RELEASE_VERSION}-prod.patch"
+          git diff --binary "$BASE" "$GITHUB_SHA" > "$PATCH"
+          {
+            echo "version=${RELEASE_VERSION}"
+            echo "commit=${GITHUB_SHA}"
+            echo "base=${BASE}"
+            echo "image=spymazter/hmrs:${RELEASE_VERSION}"
+            echo "image_latest=spymazter/hmrs:latest"
+            echo "digest=${{ needs.build-push.outputs.digest }}"
+            echo "generated_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            echo "Production image deploy (192.168.20.7):"
+            echo "  docker pull spymazter/hmrs:${RELEASE_VERSION}"
+            echo "  # from the production compose directory:"
+            echo "  HRMS_IMAGE=spymazter/hmrs:${RELEASE_VERSION} docker compose up -d --no-build --force-recreate"
+            echo "  curl -fsS http://192.168.20.7/api/health"
+            echo
+            echo "Rollback: deploy the previous release image tag with the same compose command."
+            echo
+            echo "Source patch:"
+            echo "  git apply --check ${PATCH} && git apply ${PATCH}"
+            echo "  # then rebuild/redeploy the prod container as usual"
+          } > deploy-manifest.txt
+          echo "patch=$PATCH" >> "$GITHUB_OUTPUT"
+      - name: Upload production patch artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prod-patch-${{ env.RELEASE_VERSION }}
+          path: |
+            ${{ steps.meta.outputs.patch }}
+            deploy-manifest.txt
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PATCH="${{ steps.meta.outputs.patch }}"
+          if gh release view "${RELEASE_VERSION}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_VERSION}" "$PATCH" deploy-manifest.txt --clobber
+          else
+            gh release create "${RELEASE_VERSION}" "$PATCH" deploy-manifest.txt \
+              --title "${RELEASE_VERSION}" --generate-notes --target "${GITHUB_SHA}"
+          fi

@@ -1,9 +1,11 @@
+name: hrms
+
 services:
   hrms:
     build:
       context: .
       dockerfile: Dockerfile
-    image: spymazter/hmrs:latest
+    image: ${HRMS_IMAGE:-spymazter/hmrs:latest}
     container_name: hrms
     restart: unless-stopped
     stop_grace_period: 30s
