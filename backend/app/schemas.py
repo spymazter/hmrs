@@ -755,6 +755,41 @@ class RecomputePayrollRequest(BaseModel):
     period_id: int
 
 
+class SalaryAdvanceCreate(BaseModel):
+    employee_id: int
+    title: str = "Salary Advance"
+    principal_amount: float = 0
+    monthly_installment: Optional[float] = None
+    start_date: Optional[date] = None
+    notes: Optional[str] = None
+
+
+class SalaryAdvanceUpdate(BaseModel):
+    title: Optional[str] = None
+    principal_amount: Optional[float] = None
+    monthly_installment: Optional[float] = None
+    start_date: Optional[date] = None
+    notes: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
+class SalaryAdvanceOut(ORMBase):
+    id: int
+    employee_id: int
+    employee_name: Optional[str] = None
+    employee_code: Optional[str] = None
+    title: str
+    principal_amount: float
+    monthly_installment: float
+    start_date: Optional[date] = None
+    notes: Optional[str] = None
+    is_active: bool
+    repaid_amount: float = 0
+    outstanding_amount: float = 0
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
 class PayslipDownloadRequest(BaseModel):
     # Empty means "all periods available to this user".
     period_ids: list[int] = []
@@ -791,6 +826,7 @@ class PayslipOut(ORMBase):
     professional_tax: float
     income_tax: float
     other_deductions: float
+    advance_deduction: float = 0
     total_deductions: float
     net_salary: float
     status: str

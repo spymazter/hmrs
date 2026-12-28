@@ -698,6 +698,7 @@ class Payslip(Base):
     professional_tax = Column(Float, default=0)
     income_tax = Column(Float, default=0)
     other_deductions = Column(Float, default=0)
+    advance_deduction = Column(Float, default=0)
     total_deductions = Column(Float, default=0)
     net_salary = Column(Float, default=0)
     status = Column(String(20), default="generated")  # generated / paid
@@ -740,6 +741,67 @@ class Payslip(Base):
         return self.period.year if self.period else None
 
     __table_args__ = (UniqueConstraint("employee_id", "period_id", name="uq_payslip"),)
+
+
+class SalaryAdvance(Base):
+    """Salary advance or loan recovered in monthly payroll deductions."""
+
+    __tablename__ = "salary_advances"
+    id = Column(Integer, primary_key=True)
+    employee_id = Column(Integer, ForeignKey("employees.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(120), nullable=False, default="Salary Advance")
+    principal_amount = Column(Float, nullable=False, default=0)
+    monthly_installment = Column(Float, nullable=False, default=0)
+    start_date = Column(Date)
+    notes = Column(Text)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    employee = relationship("Employee")
+    repayments = relationship(
+        "AdvanceRepayment", back_populates="advance", cascade="all, delete-orphan",
+    )
+
+    @property
+    def employee_name(self):
+        return self.employee.full_name if self.employee else None
+
+    @property
+    def employee_code(self):
+        return self.employee.employee_code if self.employee else None
+
+    @property
+    def repaid_amount(self):
+        return round2(sum((row.amount or 0) for row in (self.repayments or [])))
+
+    @property
+    def outstanding_amount(self):
+        return max(0.0, round2((self.principal_amount or 0) - self.repaid_amount))
+
+
+class AdvanceRepayment(Base):
+    """One recovery line per advance per payroll period (idempotent on reprocess)."""
+
+    __tablename__ = "advance_repayments"
+    id = Column(Integer, primary_key=True)
+    advance_id = Column(
+        Integer, ForeignKey("salary_advances.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    period_id = Column(
+        Integer, ForeignKey("payroll_periods.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    amount = Column(Float, default=0)
+    created_at = Column(DateTime, default=datetime.now)
+
+    advance = relationship("SalaryAdvance", back_populates="repayments")
+    period = relationship("PayrollPeriod")
+
+    __table_args__ = (
+        UniqueConstraint("advance_id", "period_id", name="uq_advance_repayment_period"),
+    )
 
 
 class LetterTemplate(Base):

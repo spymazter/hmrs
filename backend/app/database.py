@@ -125,6 +125,7 @@ _COLUMN_MIGRATIONS = {
         "lop_days": "FLOAT DEFAULT 0",
         "lop_amount": "FLOAT DEFAULT 0",
         "professional_charges": "FLOAT DEFAULT 0",
+        "advance_deduction": "FLOAT DEFAULT 0",
     },
     "salary_structures": {
         "da": "FLOAT DEFAULT 0",

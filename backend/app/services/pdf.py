@@ -182,6 +182,7 @@ def generate_payslip_pdf(payslip, db) -> str:
         ("ESI", payslip.esi),
         ("PT", payslip.professional_tax),
         ("TDS", payslip.income_tax),
+        ("SALARY ADVANCE", getattr(payslip, "advance_deduction", 0) or 0),
         ("OTHER DEDUCTIONS", payslip.other_deductions),
     ]
     earnings = [(label, amount) for label, amount in earnings if round2(amount or 0)]

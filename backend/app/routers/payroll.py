@@ -9,15 +9,16 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from openpyxl import Workbook, load_workbook
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.auth import payroll_scoped_employee_id, require
 from app.config import settings
 from app.database import get_db
-from app.models import Employee, PayrollPeriod, Payslip, SalaryStructure
+from app.models import Employee, PayrollPeriod, Payslip, SalaryAdvance, SalaryStructure
 from app.schemas import (
     PayrollPeriodCreate, PayrollPeriodOut, PayrollPeriodUpdate, PayslipDownloadRequest,
     PayslipOut, ProcessPayrollRequest, RecomputePayrollRequest,
+    SalaryAdvanceCreate, SalaryAdvanceOut, SalaryAdvanceUpdate,
     SalaryStructureCreate, SalaryStructureOut,
     SalaryStructureUpdate,
 )
@@ -560,6 +561,117 @@ def delete_structure(structure_id: int, db: Session = Depends(get_db), _=Depends
     if not structure:
         raise HTTPException(404, "Salary structure not found")
     db.delete(structure)
+    db.commit()
+
+
+# Salary advances / loans ---------------------------------------------------
+@router.get("/advances", response_model=list[SalaryAdvanceOut])
+def list_advances(
+    employee_id: int | None = None,
+    active_only: bool = False,
+    db: Session = Depends(get_db),
+    _=Depends(require("payroll.view", "payroll.manage")),
+):
+    query = db.query(SalaryAdvance).options(
+        selectinload(SalaryAdvance.repayments),
+        selectinload(SalaryAdvance.employee),
+    )
+    if employee_id:
+        query = query.filter(SalaryAdvance.employee_id == employee_id)
+    if active_only:
+        query = query.filter(SalaryAdvance.is_active.is_(True))
+    return query.order_by(SalaryAdvance.is_active.desc(), SalaryAdvance.id.desc()).all()
+
+
+@router.post("/advances", response_model=SalaryAdvanceOut, status_code=201)
+def create_advance(
+    payload: SalaryAdvanceCreate,
+    db: Session = Depends(get_db),
+    _=Depends(require("payroll.manage")),
+):
+    employee = db.query(Employee).get(payload.employee_id)
+    if not employee:
+        raise HTTPException(404, "Employee not found")
+    principal = round2(payload.principal_amount or 0)
+    if principal <= 0:
+        raise HTTPException(400, "Advance amount must be greater than 0")
+    installment = round2(
+        payload.monthly_installment if payload.monthly_installment is not None else principal
+    )
+    if installment <= 0:
+        raise HTTPException(400, "Monthly deduction must be greater than 0")
+    advance = SalaryAdvance(
+        employee_id=employee.id,
+        title=(payload.title or "").strip() or "Salary Advance",
+        principal_amount=principal,
+        monthly_installment=installment,
+        start_date=payload.start_date,
+        notes=(payload.notes or "").strip() or None,
+        is_active=True,
+    )
+    db.add(advance)
+    db.commit()
+    db.refresh(advance)
+    return advance
+
+
+@router.put("/advances/{advance_id}", response_model=SalaryAdvanceOut)
+def update_advance(
+    advance_id: int,
+    payload: SalaryAdvanceUpdate,
+    db: Session = Depends(get_db),
+    _=Depends(require("payroll.manage")),
+):
+    advance = db.query(SalaryAdvance).options(
+        selectinload(SalaryAdvance.repayments),
+    ).filter(SalaryAdvance.id == advance_id).first()
+    if not advance:
+        raise HTTPException(404, "Salary advance not found")
+    data = payload.model_dump(exclude_unset=True)
+    if "title" in data:
+        data["title"] = (data["title"] or "").strip() or "Salary Advance"
+    if "notes" in data:
+        data["notes"] = (data["notes"] or "").strip() or None
+    if "principal_amount" in data:
+        principal = round2(data["principal_amount"] or 0)
+        if principal <= 0:
+            raise HTTPException(400, "Advance amount must be greater than 0")
+        if principal < advance.repaid_amount:
+            raise HTTPException(
+                400,
+                f"Advance amount cannot be less than the amount already recovered "
+                f"({advance.repaid_amount:g})",
+            )
+        data["principal_amount"] = principal
+    if "monthly_installment" in data:
+        installment = round2(data["monthly_installment"] or 0)
+        if installment <= 0:
+            raise HTTPException(400, "Monthly deduction must be greater than 0")
+        data["monthly_installment"] = installment
+    for key, value in data.items():
+        setattr(advance, key, value)
+    db.commit()
+    db.refresh(advance)
+    return advance
+
+
+@router.delete("/advances/{advance_id}", status_code=204)
+def delete_advance(
+    advance_id: int,
+    db: Session = Depends(get_db),
+    _=Depends(require("payroll.manage")),
+):
+    advance = db.query(SalaryAdvance).options(
+        selectinload(SalaryAdvance.repayments),
+    ).filter(SalaryAdvance.id == advance_id).first()
+    if not advance:
+        raise HTTPException(404, "Salary advance not found")
+    if advance.repayments:
+        raise HTTPException(
+            400,
+            "This advance already has payroll recoveries. Mark it inactive instead of deleting.",
+        )
+    db.delete(advance)
     db.commit()
 
 

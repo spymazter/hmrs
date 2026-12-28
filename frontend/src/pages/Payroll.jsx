@@ -15,6 +15,11 @@ const EMPTY_STRUCTURE = {
   tds_percentage: 0, is_professional_fee: false, professional_charges: 0, other_deductions: [],
 }
 
+const emptyAdvance = () => ({
+  employee_id: '', title: 'Salary Advance', principal_amount: '', monthly_installment: '',
+  start_date: new Date().toISOString().slice(0, 10), notes: '', is_active: true,
+})
+
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 const professionalTds = (row) => {
@@ -41,6 +46,7 @@ export default function Payroll() {
   const [tab, setTab] = useState(selfService ? 'slips' : 'periods')
   const [periods, setPeriods] = useState([])
   const [structures, setStructures] = useState([])
+  const [advances, setAdvances] = useState([])
   const [payslips, setPayslips] = useState([])
   const [employees, setEmployees] = useState([])
   const [selectedPeriod, setSelectedPeriod] = useState('')
@@ -55,6 +61,10 @@ export default function Payroll() {
   const [editingStructure, setEditingStructure] = useState(null)
   const [importing, setImporting] = useState(false)
   const [replaceExisting, setReplaceExisting] = useState(false)
+  const [advanceModal, setAdvanceModal] = useState(false)
+  const [advanceForm, setAdvanceForm] = useState(emptyAdvance())
+  const [editingAdvance, setEditingAdvance] = useState(null)
+  const [advanceError, setAdvanceError] = useState('')
   const fileRef = useRef(null)
   const [downloadModal, setDownloadModal] = useState(false)
   const [downloadPeriods, setDownloadPeriods] = useState([])
@@ -65,6 +75,7 @@ export default function Payroll() {
     api.get('/payroll/periods').then((r) => setPeriods(r.data)).catch((e) => setError(errorMessage(e)))
     if (!selfService) {
       api.get('/payroll/structures').then((r) => setStructures(r.data)).catch(() => {})
+      api.get('/payroll/advances').then((r) => setAdvances(r.data)).catch(() => {})
       api.get('/payroll/employees').then((r) => setEmployees(r.data.items)).catch(() => {})
     }
     api.get(`/payroll/payslips${selectedPeriod ? `?period_id=${selectedPeriod}` : ''}`).then((r) => setPayslips(r.data)).catch(() => {})
@@ -138,6 +149,49 @@ export default function Payroll() {
       else await api.post('/payroll/structures', payload)
       setStructureModal(false); setNotice('Salary structure saved'); load()
     } catch (err) { setError(errorMessage(err)) }
+  }
+
+  const openAdvance = (row) => {
+    setEditingAdvance(row?.id || null)
+    setAdvanceError('')
+    setAdvanceForm(row ? {
+      employee_id: row.employee_id,
+      title: row.title || 'Salary Advance',
+      principal_amount: row.principal_amount || '',
+      monthly_installment: row.monthly_installment || '',
+      start_date: row.start_date || '',
+      notes: row.notes || '',
+      is_active: row.is_active,
+    } : emptyAdvance())
+    setAdvanceModal(true)
+  }
+
+  const saveAdvance = async () => {
+    setAdvanceError('')
+    const payload = {
+      title: (advanceForm.title || '').trim() || 'Salary Advance',
+      principal_amount: Number(advanceForm.principal_amount) || 0,
+      start_date: advanceForm.start_date || null,
+      notes: advanceForm.notes || '',
+      is_active: !!advanceForm.is_active,
+    }
+    if (!editingAdvance) payload.employee_id = advanceForm.employee_id
+    if (advanceForm.monthly_installment !== '' && advanceForm.monthly_installment !== null && advanceForm.monthly_installment !== undefined) {
+      payload.monthly_installment = Number(advanceForm.monthly_installment)
+    }
+    if (!editingAdvance && !payload.employee_id) { setAdvanceError('Select an employee'); return }
+    if (!(payload.principal_amount > 0)) { setAdvanceError('Enter a total advance amount greater than 0'); return }
+    if (payload.monthly_installment !== undefined && !(payload.monthly_installment > 0)) {
+      setAdvanceError('Monthly deduction must be greater than 0'); return
+    }
+    if (editingAdvance && payload.monthly_installment === undefined) payload.monthly_installment = 0
+    try {
+      if (editingAdvance) await api.put(`/payroll/advances/${editingAdvance}`, payload)
+      else await api.post('/payroll/advances', payload)
+      setAdvanceModal(false)
+      setNotice('Salary advance saved')
+      load()
+    } catch (err) { setAdvanceError(errorMessage(err)) }
   }
 
   const downloadSalaryFile = async (url, filename) => {
@@ -220,6 +274,7 @@ export default function Payroll() {
       <div className="tabs">
         {!selfService && <button className={`tab ${tab === 'periods' ? 'active' : ''}`} onClick={() => setTab('periods')}>Payroll periods</button>}
         {!selfService && <button className={`tab ${tab === 'structures' ? 'active' : ''}`} onClick={() => setTab('structures')}>Salary structures</button>}
+        {!selfService && <button className={`tab ${tab === 'advances' ? 'active' : ''}`} onClick={() => setTab('advances')}>Advances &amp; loans</button>}
         <button className={`tab ${tab === 'slips' ? 'active' : ''}`} onClick={() => setTab('slips')}>{selfService ? 'Salary slips' : 'Salary slips'}</button>
       </div>
 
@@ -284,6 +339,32 @@ export default function Payroll() {
         </Card>
       )}
 
+      {tab === 'advances' && (
+        <Card title={`Salary advances & loans (${advances.length})`} actions={<button className="btn btn-primary btn-sm" onClick={() => openAdvance(null)}><Plus size={14} /> Add advance</button>}>
+          <Notice type="info">
+            Record salary advances or loans taken by employees. Payroll processing deducts the monthly amount
+            (capped at the outstanding balance and available net pay) and shows <strong>SALARY ADVANCE</strong> in the
+            payslip deductions. Re-processing a period never deducts twice.
+          </Notice>
+          <DataTable rows={advances} emptyText="No salary advances or loans recorded yet" columns={[
+            { label: 'Employee', render: (r) => <><span className="strong">{r.employee_name}</span><span className="sub">{r.employee_code}</span></> },
+            { label: 'Purpose', render: (r) => <><span className="strong">{r.title}</span>{r.notes ? <span className="sub">{r.notes}</span> : null}</> },
+            { label: 'Advance', render: (r) => <span className="mono">{money(r.principal_amount)}</span> },
+            { label: 'Monthly deduction', render: (r) => <><span className="mono">{money(r.monthly_installment)}</span><span className="sub">Start {r.start_date || 'immediately'}</span></> },
+            { label: 'Recovered', render: (r) => <span className="mono">{money(r.repaid_amount)}</span> },
+            { label: 'Outstanding', render: (r) => <span className="strong mono">{money(r.outstanding_amount)}</span> },
+            { label: 'Status', render: (r) => {
+              if (r.outstanding_amount <= 0) return <Badge status="closed">Recovered</Badge>
+              if (!r.is_active) return <Badge status="inactive">Paused</Badge>
+              return <Badge status="active">Active</Badge>
+            } },
+            { label: 'Actions', className: 'text-right', render: (r) => <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+              <button className="btn btn-outline btn-sm" onClick={() => openAdvance(r)}>Edit</button>
+            </div> },
+          ]} />
+        </Card>
+      )}
+
       {tab === 'slips' && (
         <>
           <div className="toolbar">
@@ -305,6 +386,7 @@ export default function Payroll() {
               { label: 'Employee', render: (r) => <><span className="strong">{r.employee_name}</span><span className="sub">{r.employee_code}</span></> },
               { label: 'Paid days', render: (r) => <span className="mono">{r.net_days_paid ?? r.paid_days} / {r.total_days ?? r.working_days}</span> },
               { label: 'Gross', render: (r) => <span className="mono">{money(r.gross_salary)}</span> },
+              { label: 'Advance', render: (r) => <span className="mono">{money(r.advance_deduction || 0)}</span> },
               { label: 'Deductions', render: (r) => <span className="mono">{money(r.total_deductions)}</span> },
               { label: 'Net pay', render: (r) => <span className="strong mono">{money(r.net_salary)}</span> },
               { label: 'Status', render: (r) => <Badge status={r.status} /> },
@@ -368,6 +450,30 @@ export default function Payroll() {
             ['provident_fund', 'Provident fund'], ['esi', 'ESI'],
             ['professional_tax', 'Professional tax'], ['income_tax', 'Income tax'],
           ].map(([key, label]) => <Field key={key} label={key === 'income_tax' && structure.is_professional_fee ? 'TDS amount (optional)' : label}><input type="number" step="0.01" disabled={structure.is_professional_fee && key !== 'income_tax'} value={structure[key] || 0} onChange={(e) => setStructure({ ...structure, [key]: +e.target.value })} /></Field>)}
+        </div>
+      </Modal>}
+
+      {!selfService && <Modal open={advanceModal} onClose={() => setAdvanceModal(false)} title={editingAdvance ? 'Edit salary advance' : 'Add salary advance'}
+        footer={<><button className="btn btn-outline" onClick={() => setAdvanceModal(false)}>Cancel</button><button className="btn btn-primary" onClick={saveAdvance}>Save advance</button></>}>
+        <Notice type="error">{advanceError}</Notice>
+        <div className="form-grid">
+          <Field label="Employee" full>
+            <SearchableSelect value={advanceForm.employee_id} onChange={(v) => setAdvanceForm({ ...advanceForm, employee_id: v ? +v : '' })} options={employees.map((e) => ({ value: e.id, label: `${e.employee_code} — ${e.full_name || `${e.first_name} ${e.last_name}`}` }))} placeholder="Select employee" disabled={!!editingAdvance} />
+          </Field>
+          <Field label="Purpose / title"><input value={advanceForm.title || ''} placeholder="Salary Advance" onChange={(e) => setAdvanceForm({ ...advanceForm, title: e.target.value })} /></Field>
+          <Field label="Start deducting from"><input type="date" value={advanceForm.start_date || ''} onChange={(e) => setAdvanceForm({ ...advanceForm, start_date: e.target.value })} /></Field>
+          <Field label="Total advance amount"><input type="number" step="0.01" value={advanceForm.principal_amount} onChange={(e) => setAdvanceForm({ ...advanceForm, principal_amount: e.target.value })} /></Field>
+          <Field label="Monthly deduction" hint="Leave blank to recover the full amount in the next payroll run">
+            <input type="number" step="0.01" value={advanceForm.monthly_installment} onChange={(e) => setAdvanceForm({ ...advanceForm, monthly_installment: e.target.value })} />
+          </Field>
+          <Field label="Notes" full><input value={advanceForm.notes || ''} onChange={(e) => setAdvanceForm({ ...advanceForm, notes: e.target.value })} /></Field>
+          <label className="field-inline" style={{ gridColumn: '1 / -1', cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!advanceForm.is_active} onChange={(e) => setAdvanceForm({ ...advanceForm, is_active: e.target.checked })} />
+            Active — deduct automatically in payroll
+          </label>
+          <div className="sub" style={{ gridColumn: '1 / -1' }}>
+            Payroll deducts at most the outstanding balance and available net pay. Existing slips update when you recompute the period.
+          </div>
         </div>
       </Modal>}
 

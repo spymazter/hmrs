@@ -2,11 +2,12 @@
 
 from datetime import timedelta
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import (
-    AttendanceRecord, Employee, Holiday, LeaveRequest, PayrollPeriod,
-    Payslip, SalaryStructure,
+    AdvanceRepayment, AttendanceRecord, Employee, Holiday, LeaveRequest,
+    PayrollPeriod, Payslip, SalaryAdvance, SalaryStructure,
 )
 from app.services.pdf import generate_payslip_pdf
 from app.utils import round2, tds_settings
@@ -114,10 +115,12 @@ def process_payroll(
             current += timedelta(days=1)
 
     removed = 0
+    removed_employee_ids: set[int] = set()
     if replace_existing:
         keep_ids = {emp.id for emp in employees}
         for slip in db.query(Payslip).filter(Payslip.period_id == period.id).all():
             if slip.employee_id not in keep_ids:
+                removed_employee_ids.add(slip.employee_id)
                 db.delete(slip)
                 removed += 1
         db.flush()
@@ -126,6 +129,19 @@ def process_payroll(
         p.employee_id: p
         for p in db.query(Payslip).filter(Payslip.period_id == period.id).all()
     }
+    period_repayments = {
+        row.advance_id: row
+        for row in db.query(AdvanceRepayment).filter(AdvanceRepayment.period_id == period.id).all()
+    }
+    if removed_employee_ids:
+        stale_repayments = db.query(AdvanceRepayment).join(SalaryAdvance).filter(
+            AdvanceRepayment.period_id == period.id,
+            SalaryAdvance.employee_id.in_(removed_employee_ids),
+        ).all()
+        for row in stale_repayments:
+            period_repayments.pop(row.advance_id, None)
+            db.delete(row)
+        db.flush()
     processed = 0
     created = 0
 
@@ -169,7 +185,6 @@ def process_payroll(
                 income_tax = round2(professional_charges * percentage / 100)
             gross = round2(professional_charges + income_tax)
             total_deductions = income_tax
-            net = professional_charges
         else:
             professional_charges = 0
             basic = round2((structure.basic or 0) * factor)
@@ -202,8 +217,55 @@ def process_payroll(
             total_deductions = round2(
                 pf + esi + professional_tax + income_tax + other_deductions
             )
-            gross = max(0.0, gross)
-            net = max(0.0, round2(gross - total_deductions))
+
+        gross = max(0.0, gross)
+        available_for_advance = max(0.0, round2(gross - total_deductions))
+        advance_deduction = 0.0
+        employee_advances = db.query(SalaryAdvance).filter(
+            SalaryAdvance.employee_id == emp.id,
+            SalaryAdvance.is_active.is_(True),
+            (SalaryAdvance.start_date.is_(None)) | (SalaryAdvance.start_date <= period.end_date),
+        ).order_by(SalaryAdvance.id).all()
+        handled_advance_ids: set[int] = set()
+        for advance in employee_advances:
+            handled_advance_ids.add(advance.id)
+            repaid_elsewhere = db.query(
+                func.coalesce(func.sum(AdvanceRepayment.amount), 0.0)
+            ).filter(
+                AdvanceRepayment.advance_id == advance.id,
+                AdvanceRepayment.period_id != period.id,
+            ).scalar() or 0.0
+            remaining = max(0.0, round2((advance.principal_amount or 0) - repaid_elsewhere))
+            scheduled = min(round2(advance.monthly_installment or 0), remaining)
+            amount = round2(min(scheduled, max(0.0, available_for_advance - advance_deduction)))
+            repayment = period_repayments.get(advance.id)
+            if amount > 0:
+                if repayment:
+                    repayment.amount = amount
+                else:
+                    repayment = AdvanceRepayment(
+                        advance_id=advance.id, period_id=period.id, amount=amount,
+                    )
+                    db.add(repayment)
+                    period_repayments[advance.id] = repayment
+                advance_deduction = round2(advance_deduction + amount)
+            elif repayment:
+                period_repayments.pop(advance.id, None)
+                db.delete(repayment)
+
+        # Drop recovery rows for this employee's paused or not-yet-started advances.
+        employee_advance_ids = {
+            row[0] for row in db.query(SalaryAdvance.id).filter(
+                SalaryAdvance.employee_id == emp.id
+            ).all()
+        }
+        for advance_id in list(period_repayments):
+            if advance_id in employee_advance_ids and advance_id not in handled_advance_ids:
+                row = period_repayments.pop(advance_id)
+                db.delete(row)
+
+        total_deductions = round2(total_deductions + advance_deduction)
+        net = max(0.0, round2(gross - total_deductions))
 
         values = dict(
             total_days=(period.end_date - period.start_date).days + 1,
@@ -218,6 +280,7 @@ def process_payroll(
             gross_salary=gross,
             provident_fund=pf, esi=esi, professional_tax=professional_tax,
             income_tax=income_tax, other_deductions=other_deductions,
+            advance_deduction=advance_deduction,
             total_deductions=total_deductions, net_salary=net,
         )
         payslip = existing.get(emp.id)
