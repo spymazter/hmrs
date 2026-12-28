@@ -33,7 +33,14 @@ function Protected() {
 
 function Guard({ perm, children }) {
   const { has } = useAuth()
-  return has(...perm) ? children : <Navigate to="/" replace />
+  return has(...perm) ? children : <Home />
+}
+
+function Home() {
+  const { has } = useAuth()
+  if (has('dashboard.view', 'self.portal')) return <Dashboard />
+  if (has('payroll.view', 'payroll.manage', 'payslip.view')) return <Navigate to="/payroll" replace />
+  return <div className="card" style={{ padding: 24 }}>You do not have access to any modules yet. Contact an administrator.</div>
 }
 
 export default function App() {
@@ -43,7 +50,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route element={<Protected />}>
           <Route element={<Layout />}>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={<Home />} />
             <Route path="/birthdays" element={<Guard perm={['employee.view']}><Birthdays /></Guard>} />
             <Route path="/employees" element={<Guard perm={['employee.view']}><Employees /></Guard>} />
             <Route path="/documents" element={<Guard perm={['document.view', 'self.portal']}><EmployeeDocuments /></Guard>} />
@@ -66,7 +73,7 @@ export default function App() {
             <Route path="/access" element={<Guard perm={['access.view']}><AccessControl /></Guard>} />
             <Route path="/audit" element={<Guard perm={['access.manage']}><AuditTrail /></Guard>} />
             <Route path="/system" element={<Guard perm={['access.manage']}><SystemAdmin /></Guard>} />
-            <Route path="/portal" element={<MyPortal />} />
+            <Route path="/portal" element={<Guard perm={['self.portal']}><MyPortal /></Guard>} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

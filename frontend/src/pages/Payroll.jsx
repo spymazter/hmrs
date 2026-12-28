@@ -65,7 +65,7 @@ export default function Payroll() {
     api.get('/payroll/periods').then((r) => setPeriods(r.data)).catch((e) => setError(errorMessage(e)))
     if (!selfService) {
       api.get('/payroll/structures').then((r) => setStructures(r.data)).catch(() => {})
-      api.get('/employees?limit=500').then((r) => setEmployees(r.data.items)).catch(() => {})
+      api.get('/payroll/employees').then((r) => setEmployees(r.data.items)).catch(() => {})
     }
     api.get(`/payroll/payslips${selectedPeriod ? `?period_id=${selectedPeriod}` : ''}`).then((r) => setPayslips(r.data)).catch(() => {})
   }

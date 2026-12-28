@@ -27,6 +27,25 @@ from app.utils import month_bounds, parse_date, round2, tds_settings, to_csv
 router = APIRouter(prefix="/api/payroll", tags=["Payroll"])
 
 
+@router.get("/employees")
+def payroll_employee_options(
+    db: Session = Depends(get_db),
+    _=Depends(require("payroll.view", "payroll.manage")),
+):
+    """Minimal employee list for salary-structure editing, scoped to payroll rights."""
+    rows = db.query(Employee).order_by(Employee.employee_code).limit(500).all()
+    return {"items": [
+        {
+            "id": row.id,
+            "employee_code": row.employee_code,
+            "first_name": row.first_name,
+            "last_name": row.last_name,
+            "full_name": row.full_name,
+        }
+        for row in rows
+    ]}
+
+
 # Salary structure import/export ---------------------------------------------
 SALARY_HEADERS = [
     "Employee Code", "Employee Name", "Employee ID",

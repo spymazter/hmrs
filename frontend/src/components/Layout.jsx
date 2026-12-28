@@ -201,9 +201,11 @@ export default function Layout() {
             <button className="btn btn-outline btn-icon btn-sm" onClick={() => setMenuOpen(!menuOpen)}><ChevronDown size={15} /></button>
             {menuOpen && (
               <div className="card" style={{ position: 'absolute', right: 0, top: 48, width: 210, zIndex: 40, padding: 6 }}>
-                <button className="nav-item" style={{ color: 'var(--slate-700)', width: '100%' }} onClick={() => { navigate('/portal'); setMenuOpen(false) }}>
-                  <UserCircle2 size={16} /> My portal
-                </button>
+                {has('self.portal') && (
+                  <button className="nav-item" style={{ color: 'var(--slate-700)', width: '100%' }} onClick={() => { navigate('/portal'); setMenuOpen(false) }}>
+                    <UserCircle2 size={16} /> My portal
+                  </button>
+                )}
                 <button className="nav-item" style={{ color: 'var(--slate-700)', width: '100%' }} onClick={() => { setPwOpen(true); setMenuOpen(false) }}>
                   <KeyRound size={16} /> Change password
                 </button>

@@ -25,9 +25,7 @@ ROLE_RULES: dict[str, list[str]] = {
         "access.view", "self.portal",
     ],
     "Payroll Officer": [
-        "dashboard.view", "employee.view", "attendance.view", "report.view",
-        "report.export", "payroll.view", "payroll.manage", "payslip.view",
-        "payslip.pdf", "self.portal",
+        "payroll.view", "payroll.manage", "payslip.view", "payslip.pdf",
     ],
     "Manager": [
         "dashboard.view", "employee.view", "attendance.view", "report.view",
