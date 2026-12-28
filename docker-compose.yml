@@ -9,6 +9,9 @@ services:
     stop_grace_period: 30s
     environment:
       SECRET_KEY: ${SECRET_KEY:-please-change-this-secret-key-in-production}
+      # Used only when creating a brand-new database (existing accounts are not overwritten).
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
       DATABASE_URL: sqlite:///./data/hrms.db
       # simulate = demo punches | live = talk to the physical biometric device
       TZ: ${TZ:-Asia/Kolkata}

@@ -7,6 +7,11 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "please-change-this-secret-key-in-production"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
 
+    # Used only when the database is created for the first time. For an existing
+    # database, reset credentials with: python -m cli.admin reset-password
+    ADMIN_USERNAME: str = "admin"
+    ADMIN_PASSWORD: str = "admin123"
+
     # SQLite by default (persisted through a docker volume).
     DATABASE_URL: str = "sqlite:///./data/hrms.db"
 

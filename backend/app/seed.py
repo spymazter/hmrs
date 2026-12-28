@@ -57,12 +57,26 @@ ADMIN_USERNAME = "admin"
 ADMIN_PASSWORD = "admin123"
 
 
+def _initial_admin_credentials() -> tuple[str, str]:
+    username = (settings.ADMIN_USERNAME or ADMIN_USERNAME).strip() or ADMIN_USERNAME
+    password = (settings.ADMIN_PASSWORD or ADMIN_PASSWORD).strip() or ADMIN_PASSWORD
+    return username, password
+
+
 def seed_database() -> None:
     Base.metadata.create_all(bind=engine)
-    run_migrations()
+    # Seed the initial database before running upgrade migrations. On an
+    # existing installation _seed() is a no-op because users already exist;
+    # on a fresh database this avoids migrations pre-inserting default rows
+    # (e.g. Restricted Holiday / LOP leave types) that _seed would duplicate.
     db = SessionLocalWrapper()
     try:
         _seed(db)
+    finally:
+        db.close()
+    run_migrations()
+    db = SessionLocalWrapper()
+    try:
         _recompute_history_once(db)
     finally:
         db.close()
@@ -131,11 +145,12 @@ def _seed(db: Session) -> None:
         shifts[name] = shift
     db.flush()
 
+    admin_username, admin_password = _initial_admin_credentials()
     admin = User(
-        username=ADMIN_USERNAME,
-        email=f"{ADMIN_USERNAME}@company.com",
+        username=admin_username,
+        email=f"{admin_username}@company.com",
         full_name="System Administrator",
-        password_hash=hash_password(ADMIN_PASSWORD),
+        password_hash=hash_password(admin_password),
         employee_id=None,
         is_active=True,
         profile_completed=True,
@@ -151,15 +166,31 @@ def _seed(db: Session) -> None:
         ("Restricted Holiday", "RH", 2, True),
         ("Loss of Pay", "LOP", 0, False),
     ):
-        item = LeaveType(name=name, code=code, is_paid=paid, max_days_per_year=quota)
-        db.add(item)
+        # Upgrade migrations may already have inserted RH/LOP on a database
+        # whose first startup failed part-way through seeding; reuse them.
+        item = db.query(LeaveType).filter(LeaveType.code == code).first()
+        if not item:
+            item = db.query(LeaveType).filter(func.lower(LeaveType.name) == name.lower()).first()
+        if not item:
+            item = LeaveType(name=name, code=code, is_paid=paid, max_days_per_year=quota)
+            db.add(item)
+            db.flush()
+        elif not item.code:
+            item.code = code
         leave_types[code] = item
     db.flush()
+    quota_year = date.today().year
     for code, quota in (("CL", 12), ("EL", 18), ("RH", 2), ("LOP", 0)):
-        db.add(LeaveQuota(
-            scope="global", scope_value="ALL", leave_type_id=leave_types[code].id,
-            year=date.today().year, days=quota,
-        ))
+        exists = db.query(LeaveQuota).filter(
+            LeaveQuota.scope == "global", LeaveQuota.scope_value == "ALL",
+            LeaveQuota.leave_type_id == leave_types[code].id,
+            LeaveQuota.year == quota_year,
+        ).first()
+        if not exists:
+            db.add(LeaveQuota(
+                scope="global", scope_value="ALL", leave_type_id=leave_types[code].id,
+                year=quota_year, days=quota,
+            ))
 
     year = date.today().year
     for month, day, name in [

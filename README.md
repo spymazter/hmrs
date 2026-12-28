@@ -61,6 +61,14 @@ Source code: **https://github.com/spymazter/hmrs**. The local `docker compose up
 
 Change the password after first login using the profile menu → **Change password**.
 
+The initial credentials are only created when the database has no users. Override them for a fresh deployment with the `ADMIN_USERNAME` and `ADMIN_PASSWORD` environment variables. They do **not** overwrite an existing account. To reset an existing account's password (and re-enable it), run inside the container:
+
+```bash
+docker exec -it hrms python -m cli.admin reset-password
+# or non-interactive:
+docker exec hrms python -m cli.admin reset-password --username admin --password "NewPass123"
+```
+
 Create accounts for real employees and staff under **Roles & access → Users**, linking each user to their employee record and assigning the **Employee** role for self-service portal access.
 
 ## Connecting the biometric device
