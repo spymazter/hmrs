@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import hash_password, require, user_to_dict
@@ -106,12 +107,20 @@ def list_users(db: Session = Depends(get_db), _=Depends(require("access.view", "
     return [user_to_dict(u) for u in db.query(User).order_by(User.id).all()]
 
 
+def _clean_email(value) -> str | None:
+    """Blank emails become NULL so SQLite's UNIQUE index allows multiple users without one."""
+    return (value or "").strip() or None
+
+
 @router.post("/users", response_model=dict, status_code=201)
 def create_user(payload: UserCreate, db: Session = Depends(get_db), _=Depends(require("access.manage"))):
     if db.query(User).filter(User.username == payload.username).first():
         raise HTTPException(400, "Username already exists")
+    email = _clean_email(payload.email)
+    if email and db.query(User).filter(User.email == email).first():
+        raise HTTPException(400, "Email is already in use by another user")
     user = User(
-        username=payload.username, email=payload.email,
+        username=payload.username, email=email,
         full_name=payload.full_name, is_active=payload.is_active,
         employee_id=payload.employee_id,
         password_hash=hash_password(payload.password),
@@ -126,6 +135,9 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), _=Depends(re
     except IdentifierConflict as exc:
         db.rollback()
         raise HTTPException(400, str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(400, "Username, email or linked employee is already in use") from exc
     db.refresh(user)
     return user_to_dict(user)
 
@@ -137,6 +149,11 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
         raise HTTPException(404, "User not found")
     data = payload.model_dump(exclude_unset=True)
     password = data.pop("password", None)
+    if "email" in data:
+        email = _clean_email(data["email"])
+        if email and db.query(User).filter(User.email == email, User.id != user.id).first():
+            raise HTTPException(400, "Email is already in use by another user")
+        data["email"] = email
     for key, value in data.items():
         setattr(user, key, value)
 
@@ -156,6 +173,9 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
     except IdentifierConflict as exc:
         db.rollback()
         raise HTTPException(400, str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(400, "Email or linked employee is already in use") from exc
     db.refresh(user)
     return user_to_dict(user)
 
