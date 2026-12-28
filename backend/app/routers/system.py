@@ -9,7 +9,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, inspect, text
 from sqlalchemy.orm import Session
@@ -23,6 +23,7 @@ from app.services import scheduler as scheduler_service
 router = APIRouter(prefix="/api/system", tags=["System"])
 
 BACKUP_NAME = re.compile(r"^hrms_\d{8}_\d{6}(?:_\d+)?\.db$")
+MAX_RESTORE_UPLOAD_BYTES = 1024 * 1024 * 1024
 SERVICE_LINE = re.compile(r"^(\S+)\s+(\S+)(?:\s+pid\s+(\d+),\s+uptime\s+(.+?))?\s*$")
 
 
@@ -336,10 +337,10 @@ def delete_backup(filename: str, db: Session = Depends(get_db), admin: User = De
     return {"deleted": filename}
 
 
-@router.post("/backups/{filename}/restore")
-def restore_backup(filename: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    """Replace the live database with a backup after taking a safety snapshot."""
-    backup_path = _backup_record(filename)
+def _perform_restore(
+    backup_path: Path, source_name: str, db: Session, admin: User,
+) -> dict:
+    """Validate a backup file, take a safety backup, swap the live DB and restart."""
     _validate_backup_database(backup_path)
     db_file = _database_path()
     if not db_file.is_file():
@@ -349,7 +350,7 @@ def restore_backup(filename: str, db: Session = Depends(get_db), admin: User = D
     # Keep a reversible copy of the current database before overwriting it.
     safety = create_backup(db, admin)
 
-    temp_path = db_file.with_name(f".{db_file.name}.restore-{int(time.time() * 1000)}")
+    temp_path = db_file.with_name(f".{db_file.name}.restore-{time.time_ns()}")
     try:
         shutil.copy2(backup_path, temp_path)
     except OSError as exc:
@@ -368,14 +369,51 @@ def restore_backup(filename: str, db: Session = Depends(get_db), admin: User = D
         temp_path.unlink(missing_ok=True)
         raise HTTPException(500, f"Restore failed: {exc}") from exc
 
-    _record_restore_audit(db_file, admin_id, filename, safety["filename"])
+    _record_restore_audit(db_file, admin_id, source_name, safety["filename"])
     _schedule_restart("backend")
     return {
-        "restored": filename,
+        "restored": source_name,
         "safety_backup": safety["filename"],
         "restarting": True,
-        "message": f"Restored {filename}; backend restarting",
+        "message": f"Restored {source_name}; backend restarting",
     }
+
+
+@router.post("/backups/{filename}/restore")
+def restore_backup(filename: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Replace the live database with a server-side backup after a safety snapshot."""
+    return _perform_restore(_backup_record(filename), filename, db, admin)
+
+
+@router.post("/backups/restore-upload")
+async def restore_uploaded_backup(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Restore from a local .db backup chosen by the administrator."""
+    source_name = os.path.basename((file.filename or "").replace("\\", "/")).strip()
+    source_name = (source_name or "uploaded-backup.db")[:200]
+    directory = _backup_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    upload_path = directory / f".upload-{time.time_ns()}.db"
+    size = 0
+    try:
+        with upload_path.open("wb") as target:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_RESTORE_UPLOAD_BYTES:
+                    raise HTTPException(413, "Backup file is too large (max 1 GB)")
+                target.write(chunk)
+        if size == 0:
+            raise HTTPException(400, "Uploaded backup file is empty")
+        return _perform_restore(upload_path, source_name, db, admin)
+    finally:
+        await file.close()
+        upload_path.unlink(missing_ok=True)
 
 
 @router.post("/services/{name}/restart")

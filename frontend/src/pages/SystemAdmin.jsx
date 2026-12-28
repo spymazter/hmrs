@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Database, Download, HardDrive, RefreshCw, RotateCcw, Server, Trash2, Cpu } from 'lucide-react'
+import { Database, Download, HardDrive, RefreshCw, RotateCcw, Server, Trash2, Upload, Cpu } from 'lucide-react'
 import api, { errorMessage } from '../api'
 import { Badge, Card, DataTable, Modal, Notice, PageHead, Stat } from '../components/ui'
 
@@ -20,6 +20,8 @@ export default function SystemAdmin() {
   const [notice, setNotice] = useState('')
   const [confirmRestart, setConfirmRestart] = useState(null)
   const [confirmRestore, setConfirmRestore] = useState(null)
+  const [confirmLocalRestore, setConfirmLocalRestore] = useState(null)
+  const fileRestoreRef = useRef(null)
   const pollRef = useRef(null)
 
   const load = useCallback(async (quiet = false) => {
@@ -72,29 +74,50 @@ export default function SystemAdmin() {
     } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
   }
 
+  const reloadAfterRestore = (data) => {
+    setNotice(`Restored ${data.restored}. Safety backup: ${data.safety_backup}. Backend is restarting…`)
+    let tries = 0
+    const poll = async () => {
+      tries += 1
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' })
+        if (res.ok) {
+          window.location.reload()
+          return
+        }
+      } catch { /* backend still restarting */ }
+      if (tries < 30) pollRef.current = setTimeout(poll, 1000)
+      else {
+        setBusy('')
+        setError('Restore completed, but the backend did not respond in time. Refresh the page manually.')
+      }
+    }
+    pollRef.current = setTimeout(poll, 1500)
+  }
+
   const restoreBackup = async (row) => {
     setConfirmRestore(null)
     setBusy(`restore:${row.filename}`); setError(''); setNotice('')
     try {
       const r = await api.post(`/system/backups/${encodeURIComponent(row.filename)}/restore`)
-      setNotice(`Restored ${r.data.filename}. Safety backup: ${r.data.safety_backup}. Backend is restarting…`)
-      let tries = 0
-      const poll = async () => {
-        tries += 1
-        try {
-          const res = await fetch('/api/health', { cache: 'no-store' })
-          if (res.ok) {
-            window.location.reload()
-            return
-          }
-        } catch { /* backend still restarting */ }
-        if (tries < 30) pollRef.current = setTimeout(poll, 1000)
-        else {
-          setBusy('')
-          setError('Restore completed, but the backend did not respond in time. Refresh the page manually.')
-        }
-      }
-      pollRef.current = setTimeout(poll, 1500)
+      reloadAfterRestore(r.data)
+    } catch (err) { setError(errorMessage(err)); setBusy('') }
+  }
+
+  const chooseLocalRestore = (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (file) setConfirmLocalRestore(file)
+  }
+
+  const restoreLocalBackup = async (file) => {
+    setConfirmLocalRestore(null)
+    setBusy(`restore-upload:${file.name}`); setError(''); setNotice('')
+    try {
+      const form = new FormData()
+      form.append('file', file, file.name)
+      const r = await api.post('/system/backups/restore-upload', form)
+      reloadAfterRestore(r.data)
     } catch (err) { setError(errorMessage(err)); setBusy('') }
   }
 
@@ -151,10 +174,16 @@ export default function SystemAdmin() {
           foot={`${runningCount}/${services.length} services running`} color="#16a34a" />
       </div>
 
-      <Card title="Database & backups" subtitle="Consistent online SQLite snapshots including WAL data · restoring replaces live data after an automatic safety backup"
-        actions={<button className="btn btn-primary btn-sm" onClick={takeBackup} disabled={busy === 'backup'}>
-          <Database size={14} /> {busy === 'backup' ? 'Creating…' : 'Take backup'}
-        </button>}>
+      <Card title="Database & backups" subtitle="Consistent online SQLite snapshots including WAL data · restore a server backup or choose a local .db file"
+        actions={<div className="row-actions">
+          <button className="btn btn-outline btn-sm" onClick={() => fileRestoreRef.current?.click()} disabled={!!busy}>
+            <Upload size={14} /> Restore from file
+          </button>
+          <button className="btn btn-primary btn-sm" onClick={takeBackup} disabled={busy === 'backup'}>
+            <Database size={14} /> {busy === 'backup' ? 'Creating…' : 'Take backup'}
+          </button>
+        </div>}>
+        <input ref={fileRestoreRef} type="file" accept=".db,.sqlite,.sqlite3,.bak" style={{ display: 'none' }} onChange={chooseLocalRestore} />
         {db && <div className="kv-grid" style={{ marginBottom: 14 }}>
           <div><span>Engine</span><strong>SQLite {stats.sqlite_version}</strong></div>
           <div><span>Database file</span><strong>{db.path}</strong></div>
@@ -203,6 +232,16 @@ export default function SystemAdmin() {
           </button></>}>
         <p>Restoring replaces the <strong>entire current database</strong> — employees, attendance, payroll, users and passwords — with this backup.</p>
         <p style={{ marginTop: 8 }}>A safety backup of the current database is created automatically first. The backend will restart, and you may need to sign in again with the credentials from the restored backup.</p>
+      </Modal>
+
+      <Modal open={!!confirmLocalRestore} onClose={() => setConfirmLocalRestore(null)}
+        title={`Restore from ${confirmLocalRestore?.name || ''}?`}
+        footer={<><button className="btn btn-outline" onClick={() => setConfirmLocalRestore(null)}>Cancel</button>
+          <button className="btn btn-danger" onClick={() => restoreLocalBackup(confirmLocalRestore)} disabled={!!busy}>
+            <Upload size={14} /> Restore database
+          </button></>}>
+        <p><strong>{confirmLocalRestore?.name}</strong> ({mb(confirmLocalRestore?.size || 0)}) will be uploaded and validated as an HRMS SQLite backup before anything is replaced.</p>
+        <p style={{ marginTop: 8 }}>Restoring replaces the <strong>entire current database</strong> — employees, attendance, payroll, users and passwords — with the selected file. A safety backup of the current database is created automatically first, and the backend will restart.</p>
       </Modal>
     </>
   )

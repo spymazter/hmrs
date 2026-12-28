@@ -1,8 +1,10 @@
+import asyncio
+import io
 import sqlite3
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 
 from app.auth import hash_password
 from app.models import AuditLog, Role, User
@@ -151,6 +153,60 @@ def test_restore_backup_replaces_database_and_keeps_safety_copy(monkeypatch, tmp
         names = [item["filename"] for item in system.list_backups()]
         assert info["filename"] in names
         assert result["safety_backup"] in names
+    finally:
+        db.close()
+
+
+def test_restore_uploaded_backup_from_local_file(monkeypatch, tmp_path):
+    def make_db(path, name):
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT)")
+        con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
+        con.execute("CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT)")
+        con.execute(
+            "CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, user_id INTEGER, "
+            "action TEXT, entity TEXT, details TEXT, created_at TEXT)"
+        )
+        con.execute("INSERT INTO employees VALUES (1, ?)", (name,))
+        con.commit()
+        con.close()
+
+    db_file = tmp_path / "hrms.db"
+    make_db(db_file, "Current")
+    uploaded_source = tmp_path / "local-good.db"
+    make_db(uploaded_source, "Imported")
+    data = uploaded_source.read_bytes()
+
+    monkeypatch.setattr(system.settings, "DATABASE_URL", f"sqlite:///{db_file}")
+    restarted = []
+    monkeypatch.setattr(system, "_schedule_restart", lambda name: restarted.append(name))
+
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin = _user(db, "upload-restore-admin", "access.manage")
+        upload = UploadFile(filename=r"C:\fakepath\from-laptop.db", file=io.BytesIO(data))
+        result = asyncio.run(system.restore_uploaded_backup(upload, db, admin))
+        assert result["restored"] == "from-laptop.db"
+        assert result["restarting"] is True
+        assert restarted == ["backend"]
+
+        con = sqlite3.connect(db_file)
+        try:
+            assert con.execute("SELECT name FROM employees WHERE id = 1").fetchone() == ("Imported",)
+            assert con.execute(
+                "SELECT action FROM audit_logs ORDER BY id DESC LIMIT 1"
+            ).fetchone() == ("system.backup.restore",)
+        finally:
+            con.close()
+
+        safety = system._backup_record(result["safety_backup"])
+        con = sqlite3.connect(safety)
+        try:
+            assert con.execute("SELECT name FROM employees WHERE id = 1").fetchone() == ("Current",)
+        finally:
+            con.close()
+        assert not list((tmp_path / "backups").glob(".upload-*.db"))
     finally:
         db.close()
 
