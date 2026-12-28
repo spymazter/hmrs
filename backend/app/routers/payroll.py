@@ -595,8 +595,15 @@ def create_advance(
     principal = round2(payload.principal_amount or 0)
     if principal <= 0:
         raise HTTPException(400, "Advance amount must be greater than 0")
+    opening = round2(payload.opening_recovered or 0)
+    if opening < 0:
+        raise HTTPException(400, "Already recovered amount cannot be negative")
+    if opening > principal:
+        raise HTTPException(400, "Already recovered amount cannot exceed the total advance amount")
+    remaining = round2(principal - opening)
+    default_installment = remaining if remaining > 0 else principal
     installment = round2(
-        payload.monthly_installment if payload.monthly_installment is not None else principal
+        payload.monthly_installment if payload.monthly_installment is not None else default_installment
     )
     if installment <= 0:
         raise HTTPException(400, "Monthly deduction must be greater than 0")
@@ -605,6 +612,7 @@ def create_advance(
         title=(payload.title or "").strip() or "Salary Advance",
         principal_amount=principal,
         monthly_installment=installment,
+        opening_recovered=opening,
         start_date=payload.start_date,
         notes=(payload.notes or "").strip() or None,
         is_active=True,
@@ -636,13 +644,26 @@ def update_advance(
         principal = round2(data["principal_amount"] or 0)
         if principal <= 0:
             raise HTTPException(400, "Advance amount must be greater than 0")
-        if principal < advance.repaid_amount:
-            raise HTTPException(
-                400,
-                f"Advance amount cannot be less than the amount already recovered "
-                f"({advance.repaid_amount:g})",
-            )
         data["principal_amount"] = principal
+    if "opening_recovered" in data:
+        opening = round2(data["opening_recovered"] or 0)
+        if opening < 0:
+            raise HTTPException(400, "Already recovered amount cannot be negative")
+        data["opening_recovered"] = opening
+    effective_principal = round2(data.get("principal_amount", advance.principal_amount) or 0)
+    effective_opening = round2(data.get("opening_recovered", advance.opening_recovered) or 0)
+    total_repaid = round2(effective_opening + advance.payroll_recovered)
+    if effective_principal < total_repaid:
+        raise HTTPException(
+            400,
+            f"Advance amount cannot be less than the amount already recovered ({total_repaid:g})",
+        )
+    if effective_opening > round2(effective_principal - advance.payroll_recovered):
+        raise HTTPException(
+            400,
+            "Already recovered amount cannot exceed the remaining principal after payroll recoveries "
+            f"({max(0.0, round2(effective_principal - advance.payroll_recovered)):g})",
+        )
     if "monthly_installment" in data:
         installment = round2(data["monthly_installment"] or 0)
         if installment <= 0:

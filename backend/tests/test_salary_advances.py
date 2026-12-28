@@ -117,6 +117,45 @@ def test_advance_recovers_across_periods_and_reprocess_is_idempotent(monkeypatch
         db.close()
 
 
+def test_opening_recovered_reduces_remaining_and_payroll_recovery(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "PDF_DIR", str(tmp_path))
+    _, Session = sample_db()
+    db = Session()
+    try:
+        employee = db.query(Employee).order_by(Employee.id).first()
+        db.add(SalaryStructure(
+            employee_id=employee.id, effective_from=date(2026, 1, 1),
+            basic=30000, hra=10000, provident_fund=1800,
+        ))
+        period = _period(db, 11, 2026)
+        _full_attendance(db, employee.id, period.start_date, period.end_date)
+        advance = SalaryAdvance(
+            employee_id=employee.id, title="Existing loan",
+            principal_amount=10000, monthly_installment=5000,
+            opening_recovered=4000, start_date=date(2026, 11, 1),
+        )
+        db.add(advance)
+        db.commit()
+        advance_id = advance.id
+
+        db.refresh(advance)
+        assert advance.opening_recovered == 4000
+        assert advance.payroll_recovered == 0
+        assert advance.repaid_amount == 4000
+        assert advance.outstanding_amount == 6000
+
+        process_payroll(db, period, scope="all", replace_existing=True, skip_missing=True)
+        process_payroll(db, period, scope="all", replace_existing=True, skip_missing=True)
+        advance = db.get(SalaryAdvance, advance_id)
+        db.refresh(advance)
+        assert advance.payroll_recovered == 5000
+        assert advance.repaid_amount == 9000
+        assert advance.outstanding_amount == 1000
+        assert db.query(AdvanceRepayment).filter_by(advance_id=advance_id).count() == 1
+    finally:
+        db.close()
+
+
 def test_advance_deduction_is_capped_at_available_net_pay_for_professional_fees(
     monkeypatch, tmp_path,
 ):
@@ -178,6 +217,28 @@ def test_advance_endpoints_create_list_update_and_protect_history():
             )
         assert exc.value.status_code == 400
 
+        with pytest.raises(HTTPException) as exc:
+            payroll_router.create_advance(
+                SalaryAdvanceCreate(
+                    employee_id=employee.id, principal_amount=5000,
+                    opening_recovered=6000,
+                ),
+                db, None,
+            )
+        assert exc.value.status_code == 400
+
+        opening_only = payroll_router.create_advance(
+            SalaryAdvanceCreate(
+                employee_id=employee.id, principal_amount=5000,
+                opening_recovered=1500,
+            ),
+            db, None,
+        )
+        assert opening_only.monthly_installment == 3500
+        assert opening_only.repaid_amount == 1500
+        assert opening_only.payroll_recovered == 0
+        assert opening_only.outstanding_amount == 3500
+
         created = payroll_router.create_advance(
             SalaryAdvanceCreate(
                 employee_id=employee.id, principal_amount=5000,
@@ -200,16 +261,26 @@ def test_advance_endpoints_create_list_update_and_protect_history():
             )
         assert exc.value.status_code == 400
 
+        with pytest.raises(HTTPException) as exc:
+            payroll_router.update_advance(
+                created.id, SalaryAdvanceUpdate(opening_recovered=3500), db, None,
+            )
+        assert exc.value.status_code == 400
+
         updated = payroll_router.update_advance(
             created.id,
-            SalaryAdvanceUpdate(title="Festival advance", monthly_installment=1000),
+            SalaryAdvanceUpdate(
+                title="Festival advance", monthly_installment=1000,
+                opening_recovered=1000,
+            ),
             db, None,
         )
-        assert updated.repaid_amount == 2000
+        assert updated.payroll_recovered == 2000
+        assert updated.repaid_amount == 3000
         listed = payroll_router.list_advances(employee_id=employee.id, db=db, _=None)
         row = next(item for item in listed if item.id == created.id)
-        assert row.repaid_amount == 2000
-        assert row.outstanding_amount == 3000
+        assert row.repaid_amount == 3000
+        assert row.outstanding_amount == 2000
         assert row.title == "Festival advance"
 
         with pytest.raises(HTTPException) as exc:

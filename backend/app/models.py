@@ -752,6 +752,7 @@ class SalaryAdvance(Base):
     title = Column(String(120), nullable=False, default="Salary Advance")
     principal_amount = Column(Float, nullable=False, default=0)
     monthly_installment = Column(Float, nullable=False, default=0)
+    opening_recovered = Column(Float, default=0)
     start_date = Column(Date)
     notes = Column(Text)
     is_active = Column(Boolean, default=True, nullable=False)
@@ -772,8 +773,12 @@ class SalaryAdvance(Base):
         return self.employee.employee_code if self.employee else None
 
     @property
-    def repaid_amount(self):
+    def payroll_recovered(self):
         return round2(sum((row.amount or 0) for row in (self.repayments or [])))
+
+    @property
+    def repaid_amount(self):
+        return round2((self.opening_recovered or 0) + self.payroll_recovered)
 
     @property
     def outstanding_amount(self):

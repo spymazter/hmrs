@@ -127,6 +127,9 @@ _COLUMN_MIGRATIONS = {
         "professional_charges": "FLOAT DEFAULT 0",
         "advance_deduction": "FLOAT DEFAULT 0",
     },
+    "salary_advances": {
+        "opening_recovered": "FLOAT DEFAULT 0",
+    },
     "salary_structures": {
         "da": "FLOAT DEFAULT 0",
         "medical_allowance": "FLOAT DEFAULT 0",

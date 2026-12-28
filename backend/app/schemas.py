@@ -760,6 +760,7 @@ class SalaryAdvanceCreate(BaseModel):
     title: str = "Salary Advance"
     principal_amount: float = 0
     monthly_installment: Optional[float] = None
+    opening_recovered: float = 0
     start_date: Optional[date] = None
     notes: Optional[str] = None
 
@@ -768,6 +769,7 @@ class SalaryAdvanceUpdate(BaseModel):
     title: Optional[str] = None
     principal_amount: Optional[float] = None
     monthly_installment: Optional[float] = None
+    opening_recovered: Optional[float] = None
     start_date: Optional[date] = None
     notes: Optional[str] = None
     is_active: Optional[bool] = None
@@ -781,6 +783,8 @@ class SalaryAdvanceOut(ORMBase):
     title: str
     principal_amount: float
     monthly_installment: float
+    opening_recovered: float = 0
+    payroll_recovered: float = 0
     start_date: Optional[date] = None
     notes: Optional[str] = None
     is_active: bool

@@ -235,7 +235,11 @@ def process_payroll(
                 AdvanceRepayment.advance_id == advance.id,
                 AdvanceRepayment.period_id != period.id,
             ).scalar() or 0.0
-            remaining = max(0.0, round2((advance.principal_amount or 0) - repaid_elsewhere))
+            remaining = max(0.0, round2(
+                (advance.principal_amount or 0)
+                - (advance.opening_recovered or 0)
+                - repaid_elsewhere
+            ))
             scheduled = min(round2(advance.monthly_installment or 0), remaining)
             amount = round2(min(scheduled, max(0.0, available_for_advance - advance_deduction)))
             repayment = period_repayments.get(advance.id)

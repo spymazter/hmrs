@@ -17,7 +17,8 @@ const EMPTY_STRUCTURE = {
 
 const emptyAdvance = () => ({
   employee_id: '', title: 'Salary Advance', principal_amount: '', monthly_installment: '',
-  start_date: new Date().toISOString().slice(0, 10), notes: '', is_active: true,
+  opening_recovered: '', start_date: new Date().toISOString().slice(0, 10),
+  notes: '', is_active: true,
 })
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -64,6 +65,7 @@ export default function Payroll() {
   const [advanceModal, setAdvanceModal] = useState(false)
   const [advanceForm, setAdvanceForm] = useState(emptyAdvance())
   const [editingAdvance, setEditingAdvance] = useState(null)
+  const [advancePayrollRecovered, setAdvancePayrollRecovered] = useState(0)
   const [advanceError, setAdvanceError] = useState('')
   const fileRef = useRef(null)
   const [downloadModal, setDownloadModal] = useState(false)
@@ -153,12 +155,14 @@ export default function Payroll() {
 
   const openAdvance = (row) => {
     setEditingAdvance(row?.id || null)
+    setAdvancePayrollRecovered(row?.payroll_recovered || 0)
     setAdvanceError('')
     setAdvanceForm(row ? {
       employee_id: row.employee_id,
       title: row.title || 'Salary Advance',
       principal_amount: row.principal_amount || '',
       monthly_installment: row.monthly_installment || '',
+      opening_recovered: row.opening_recovered || '',
       start_date: row.start_date || '',
       notes: row.notes || '',
       is_active: row.is_active,
@@ -171,6 +175,7 @@ export default function Payroll() {
     const payload = {
       title: (advanceForm.title || '').trim() || 'Salary Advance',
       principal_amount: Number(advanceForm.principal_amount) || 0,
+      opening_recovered: Number(advanceForm.opening_recovered) || 0,
       start_date: advanceForm.start_date || null,
       notes: advanceForm.notes || '',
       is_active: !!advanceForm.is_active,
@@ -181,6 +186,11 @@ export default function Payroll() {
     }
     if (!editingAdvance && !payload.employee_id) { setAdvanceError('Select an employee'); return }
     if (!(payload.principal_amount > 0)) { setAdvanceError('Enter a total advance amount greater than 0'); return }
+    if (payload.opening_recovered < 0) { setAdvanceError('Already recovered amount cannot be negative'); return }
+    const ledgerRecovered = editingAdvance ? advancePayrollRecovered : 0
+    if (payload.opening_recovered + ledgerRecovered > payload.principal_amount) {
+      setAdvanceError(`Already recovered cannot exceed the total advance amount (${money(payload.principal_amount)})`); return
+    }
     if (payload.monthly_installment !== undefined && !(payload.monthly_installment > 0)) {
       setAdvanceError('Monthly deduction must be greater than 0'); return
     }
@@ -254,6 +264,22 @@ export default function Payroll() {
   }
 
   const totalNet = payslips.reduce((sum, p) => sum + (p.net_salary || 0), 0)
+  const advancesPrincipalTotal = advances.reduce((sum, a) => sum + (Number(a.principal_amount) || 0), 0)
+  const advancesRecoveredTotal = advances.reduce((sum, a) => sum + (Number(a.repaid_amount) || 0), 0)
+  const advancesRemainingTotal = advances.reduce((sum, a) => sum + (Number(a.outstanding_amount) || 0), 0)
+  const advancePreview = (() => {
+    const principal = Number(advanceForm.principal_amount) || 0
+    const opening = Number(advanceForm.opening_recovered) || 0
+    const ledgerRecovered = editingAdvance ? advancePayrollRecovered : 0
+    const recovered = opening + ledgerRecovered
+    const remaining = Math.max(0, principal - recovered)
+    const rawInstallment = advanceForm.monthly_installment
+    const installment = rawInstallment === '' || rawInstallment === null || rawInstallment === undefined
+      ? remaining : Number(rawInstallment) || 0
+    const installments = installment > 0 && remaining > 0 ? Math.ceil(remaining / installment) : 0
+    const last = installments > 0 ? remaining - installment * (installments - 1) : 0
+    return { recovered, ledgerRecovered, remaining, installment, installments, last }
+  })()
 
   return (
     <>
@@ -340,29 +366,37 @@ export default function Payroll() {
       )}
 
       {tab === 'advances' && (
-        <Card title={`Salary advances & loans (${advances.length})`} actions={<button className="btn btn-primary btn-sm" onClick={() => openAdvance(null)}><Plus size={14} /> Add advance</button>}>
-          <Notice type="info">
-            Record salary advances or loans taken by employees. Payroll processing deducts the monthly amount
-            (capped at the outstanding balance and available net pay) and shows <strong>SALARY ADVANCE</strong> in the
-            payslip deductions. Re-processing a period never deducts twice.
-          </Notice>
-          <DataTable rows={advances} emptyText="No salary advances or loans recorded yet" columns={[
-            { label: 'Employee', render: (r) => <><span className="strong">{r.employee_name}</span><span className="sub">{r.employee_code}</span></> },
-            { label: 'Purpose', render: (r) => <><span className="strong">{r.title}</span>{r.notes ? <span className="sub">{r.notes}</span> : null}</> },
-            { label: 'Advance', render: (r) => <span className="mono">{money(r.principal_amount)}</span> },
-            { label: 'Monthly deduction', render: (r) => <><span className="mono">{money(r.monthly_installment)}</span><span className="sub">Start {r.start_date || 'immediately'}</span></> },
-            { label: 'Recovered', render: (r) => <span className="mono">{money(r.repaid_amount)}</span> },
-            { label: 'Outstanding', render: (r) => <span className="strong mono">{money(r.outstanding_amount)}</span> },
-            { label: 'Status', render: (r) => {
-              if (r.outstanding_amount <= 0) return <Badge status="closed">Recovered</Badge>
-              if (!r.is_active) return <Badge status="inactive">Paused</Badge>
-              return <Badge status="active">Active</Badge>
-            } },
-            { label: 'Actions', className: 'text-right', render: (r) => <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
-              <button className="btn btn-outline btn-sm" onClick={() => openAdvance(r)}>Edit</button>
-            </div> },
-          ]} />
-        </Card>
+        <>
+          <div className="grid grid-3" style={{ marginBottom: 16 }}>
+            <Stat icon={<Wallet size={19} />} label="Total advances" value={money(advancesPrincipalTotal)} />
+            <Stat icon={<CheckCircle2 size={19} />} label="Recovered so far" value={money(advancesRecoveredTotal)} color="#16a34a" />
+            <Stat icon={<Wallet size={19} />} label="Remaining to recover" value={money(advancesRemainingTotal)} color="#f59e0b" />
+          </div>
+          <Card title={`Salary advances & loans (${advances.length})`} actions={<button className="btn btn-primary btn-sm" onClick={() => openAdvance(null)}><Plus size={14} /> Add advance</button>}>
+            <Notice type="info">
+              Record salary advances or loans taken by employees. Payroll processing deducts the monthly amount
+              (capped at the remaining balance and available net pay) and shows <strong>SALARY ADVANCE</strong> in the
+              payslip deductions. <strong>Recovered</strong> and <strong>remaining to recover</strong> update
+              automatically after every payroll run; re-processing a period never deducts twice.
+            </Notice>
+            <DataTable rows={advances} emptyText="No salary advances or loans recorded yet" columns={[
+              { label: 'Employee', render: (r) => <><span className="strong">{r.employee_name}</span><span className="sub">{r.employee_code}</span></> },
+              { label: 'Purpose', render: (r) => <><span className="strong">{r.title}</span>{r.notes ? <span className="sub">{r.notes}</span> : null}</> },
+              { label: 'Advance', render: (r) => <span className="mono">{money(r.principal_amount)}</span> },
+              { label: 'Monthly deduction', render: (r) => <><span className="mono">{money(r.monthly_installment)}</span><span className="sub">Start {r.start_date || 'immediately'}</span></> },
+              { label: 'Recovered', render: (r) => <><span className="mono">{money(r.repaid_amount)}</span>{(r.opening_recovered || 0) > 0 ? <span className="sub">Opening {money(r.opening_recovered)} · Payroll {money(r.payroll_recovered)}</span> : null}</> },
+              { label: 'Remaining to recover', render: (r) => <span className="strong mono">{money(r.outstanding_amount)}</span> },
+              { label: 'Status', render: (r) => {
+                if (r.outstanding_amount <= 0) return <Badge status="closed">Recovered</Badge>
+                if (!r.is_active) return <Badge status="inactive">Paused</Badge>
+                return <Badge status="active">Active</Badge>
+              } },
+              { label: 'Actions', className: 'text-right', render: (r) => <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+                <button className="btn btn-outline btn-sm" onClick={() => openAdvance(r)}>Edit</button>
+              </div> },
+            ]} />
+          </Card>
+        </>
       )}
 
       {tab === 'slips' && (
@@ -463,16 +497,31 @@ export default function Payroll() {
           <Field label="Purpose / title"><input value={advanceForm.title || ''} placeholder="Salary Advance" onChange={(e) => setAdvanceForm({ ...advanceForm, title: e.target.value })} /></Field>
           <Field label="Start deducting from"><input type="date" value={advanceForm.start_date || ''} onChange={(e) => setAdvanceForm({ ...advanceForm, start_date: e.target.value })} /></Field>
           <Field label="Total advance amount"><input type="number" step="0.01" value={advanceForm.principal_amount} onChange={(e) => setAdvanceForm({ ...advanceForm, principal_amount: e.target.value })} /></Field>
-          <Field label="Monthly deduction" hint="Leave blank to recover the full amount in the next payroll run">
+          <Field label="Already recovered (before HRMS)" hint={editingAdvance ? `Payroll recoveries already recorded: ${money(advancePayrollRecovered)}` : 'For existing advances; remaining is auto-calculated'}>
+            <input type="number" step="0.01" value={advanceForm.opening_recovered} onChange={(e) => setAdvanceForm({ ...advanceForm, opening_recovered: e.target.value })} />
+          </Field>
+          <Field label="Monthly deduction" hint="Leave blank to recover the full remaining amount in the next payroll run">
             <input type="number" step="0.01" value={advanceForm.monthly_installment} onChange={(e) => setAdvanceForm({ ...advanceForm, monthly_installment: e.target.value })} />
           </Field>
           <Field label="Notes" full><input value={advanceForm.notes || ''} onChange={(e) => setAdvanceForm({ ...advanceForm, notes: e.target.value })} /></Field>
+          <div style={{ gridColumn: '1 / -1', padding: 12, border: '1px solid var(--slate-200)', borderRadius: 10, background: 'var(--slate-50)' }}>
+            <div className="kv-grid">
+              <div><span>Recovered (opening + payroll)</span><strong>{money(advancePreview.recovered)}</strong></div>
+              <div><span>Remaining to recover</span><strong>{money(advancePreview.remaining)}</strong></div>
+              <div><span>Monthly deduction</span><strong>{money(advancePreview.installment)}</strong></div>
+              <div>
+                <span>Recovery plan</span>
+                <strong>{advancePreview.installments ? `${advancePreview.installments} installment${advancePreview.installments > 1 ? 's' : ''}` : '—'}</strong>
+                {advancePreview.installments > 1 && <span>Last installment {money(advancePreview.last)}</span>}
+              </div>
+            </div>
+          </div>
           <label className="field-inline" style={{ gridColumn: '1 / -1', cursor: 'pointer' }}>
             <input type="checkbox" checked={!!advanceForm.is_active} onChange={(e) => setAdvanceForm({ ...advanceForm, is_active: e.target.checked })} />
             Active — deduct automatically in payroll
           </label>
           <div className="sub" style={{ gridColumn: '1 / -1' }}>
-            Payroll deducts at most the outstanding balance and available net pay. Existing slips update when you recompute the period.
+            Payroll deducts at most the remaining balance and available net pay. Existing slips update when you recompute the period.
           </div>
         </div>
       </Modal>}
