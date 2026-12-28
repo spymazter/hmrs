@@ -11,6 +11,7 @@ import random
 from datetime import date, datetime, time, timedelta
 from typing import Callable, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -323,6 +324,17 @@ def sync_device(
         if state is None:
             state = DeviceSyncState(device_id=device.id)
             db.add(state)
+        # After a database restore / fresh device row the sync-state marker can
+        # be missing or older than the punches already stored (e.g. restored
+        # from a backup). Heal the high-water mark from existing punches so an
+        # incremental sync does not rescan the entire device history.
+        latest_existing = db.query(func.max(PunchLog.punch_time)).filter(
+            PunchLog.device_id == device.id,
+        ).scalar()
+        if latest_existing and (
+            state.last_punch_time is None or latest_existing > state.last_punch_time
+        ):
+            state.last_punch_time = latest_existing
         # A normal sync starts at the high-water mark. A full-history download
         # deliberately ignores it so every log on the device is scanned; the
         # dedupe key below still prevents importing the same punch twice.

@@ -63,6 +63,32 @@ def test_full_history_download_imports_punches_before_high_water_mark(monkeypatc
         db.close()
 
 
+def test_incremental_sync_heals_missing_high_water_mark_from_existing_punches(monkeypatch):
+    _, Session = sample_db()
+    db, device, employee = _live_device_db(Session)
+    # Simulate a restored backup: punches exist but sync state marker was reset/lost.
+    db.query(DeviceSyncState).delete()
+    db.add(PunchLog(
+        employee_id=employee.id, device_user_id="TEST", device_id=device.id,
+        punch_time=datetime(2026, 6, 1, 9, 0), punch_type="in", source="device",
+    ))
+    db.commit()
+    old, recent = _punch(date(2026, 1, 5)), _punch(date(2026, 7, 5))
+    monkeypatch.setattr(
+        biometric, "_fetch_live",
+        lambda ip, port, timeout: ([{"user_id": "TEST", "name": "Test", "uid": 1}], [old, recent]),
+    )
+    try:
+        result = sync_device(db, device)
+        assert result["success"]
+        assert result["new_punches"] == 1  # only the post-restore punch was imported
+        assert db.query(PunchLog).filter(PunchLog.device_id == device.id).count() == 2
+        state = db.query(DeviceSyncState).filter_by(device_id=device.id).one()
+        assert state.last_punch_time == datetime(2026, 7, 5, 9, 0)
+    finally:
+        db.close()
+
+
 def test_multiple_departments_can_be_selected_for_a_report():
     _, Session = sample_db()
     db = Session()
