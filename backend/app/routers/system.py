@@ -1,15 +1,120 @@
-from datetime import date, timedelta
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
 
-from fastapi import APIRouter, Depends
-from sqlalchemy import func
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from sqlalchemy import func, inspect, text
 from sqlalchemy.orm import Session
 
-from app.auth import require
+from app.auth import require, require_admin
 from app.config import settings
-from app.database import get_db
-from app.models import AttendanceRecord, PunchLog
+from app.database import engine, get_db
+from app.models import AttendanceRecord, AuditLog, PunchLog, User
+from app.services import scheduler as scheduler_service
 
 router = APIRouter(prefix="/api/system", tags=["System"])
+
+BACKUP_NAME = re.compile(r"^hrms_\d{8}_\d{6}\.db$")
+SERVICE_LINE = re.compile(r"^(\S+)\s+(\S+)(?:\s+pid\s+(\d+),\s+uptime\s+(.+?))?\s*$")
+
+
+def _database_path() -> Path:
+    url = settings.DATABASE_URL
+    if not url.startswith("sqlite:///"):
+        raise HTTPException(400, "Online database backup is supported for SQLite only")
+    return Path(url.replace("sqlite:///", "", 1)).resolve()
+
+
+def _backup_dir() -> Path:
+    return _database_path().parent / "backups"
+
+
+def _backup_info(path: Path) -> dict:
+    stat = path.stat()
+    return {
+        "filename": path.name,
+        "size_bytes": stat.st_size,
+        "created_at": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+    }
+
+
+def _list_backups() -> list[dict]:
+    directory = _backup_dir()
+    if not directory.exists():
+        return []
+    files = [p for p in directory.iterdir() if p.is_file() and BACKUP_NAME.match(p.name)]
+    return [_backup_info(p) for p in sorted(files, key=lambda p: p.name, reverse=True)]
+
+
+def _backup_record(filename: str) -> Path:
+    if not BACKUP_NAME.match(filename):
+        raise HTTPException(400, "Invalid backup filename")
+    path = (_backup_dir() / filename).resolve()
+    if path.parent != _backup_dir().resolve() or not path.is_file():
+        raise HTTPException(404, "Backup not found")
+    return path
+
+
+def _supervisorctl(*args: str) -> tuple[int, str]:
+    try:
+        result = subprocess.run(
+            ["supervisorctl", *args],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        return result.returncode, (result.stdout or result.stderr or "").strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, str(exc)
+
+
+def _services() -> list[dict]:
+    _code, output = _supervisorctl("status")
+    services = []
+    for line in output.splitlines():
+        match = SERVICE_LINE.match(line.strip())
+        if not match:
+            continue
+        name, status, pid, uptime = match.groups()
+        services.append({
+            "name": name,
+            "status": status,
+            "pid": int(pid) if pid else None,
+            "uptime": uptime,
+        })
+    return services
+
+
+def _meminfo() -> dict:
+    values = {}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            key, _, rest = line.partition(":")
+            parts = rest.strip().split()
+            if parts and parts[0].isdigit():
+                values[key] = int(parts[0]) // 1024  # kB -> MB
+    except OSError:
+        return {}
+    total = values.get("MemTotal", 0)
+    available = values.get("MemAvailable", values.get("MemFree", 0))
+    used = max(0, total - available)
+    return {
+        "total_mb": total,
+        "available_mb": available,
+        "used_mb": used,
+        "used_percent": round(used * 100 / total, 1) if total else 0,
+    }
+
+
+def _load_avg() -> list[float]:
+    try:
+        return [float(x) for x in Path("/proc/loadavg").read_text().split()[:3]]
+    except (OSError, ValueError):
+        return []
 
 
 @router.get("/log-coverage")
@@ -33,3 +138,148 @@ def log_coverage(db: Session = Depends(get_db), _=Depends(require("report.view",
         "record_to": record_to.isoformat() if record_to else None,
         "record_count": record_count,
     }
+
+
+@router.get("/stats")
+def system_stats(db: Session = Depends(get_db), _=Depends(require_admin)):
+    """Admin-only runtime, database and service overview."""
+    db_file = _database_path()
+    disk = shutil.disk_usage(str(db_file.parent))
+    tables = set(inspect(engine).get_table_names())
+    interesting = [
+        "employees", "attendance_records", "punch_logs", "salary_structures",
+        "payslips", "payroll_periods", "leave_requests", "users",
+    ]
+    counts = {}
+    for table in interesting:
+        if table in tables:
+            counts[table] = db.execute(text(f"SELECT count(*) FROM {table}")).scalar() or 0
+
+    db_size = db_file.stat().st_size if db_file.exists() else 0
+    wal = db_file.with_name(db_file.name + "-wal")
+    shm = db_file.with_name(db_file.name + "-shm")
+    sqlite_version = sqlite3.sqlite_version
+
+    return {
+        "app": settings.APP_NAME,
+        "version": settings.APP_VERSION,
+        "server_time": datetime.now().isoformat(timespec="seconds"),
+        "host_uptime_seconds": round(float(Path("/proc/uptime").read_text().split()[0])) if Path("/proc/uptime").exists() else None,
+        "python_version": sys.version.split()[0],
+        "sqlite_version": sqlite_version,
+        "cpu_count": os.cpu_count() or 1,
+        "load_avg": _load_avg(),
+        "memory": _meminfo(),
+        "disk": {
+            "path": str(db_file.parent),
+            "total_bytes": disk.total,
+            "used_bytes": disk.used,
+            "free_bytes": disk.free,
+            "used_percent": round(disk.used * 100 / disk.total, 1) if disk.total else 0,
+        },
+        "database": {
+            "path": str(db_file),
+            "size_bytes": db_size,
+            "wal_bytes": wal.stat().st_size if wal.exists() else 0,
+            "shm_bytes": shm.stat().st_size if shm.exists() else 0,
+            "table_counts": counts,
+            "backup_count": len(_list_backups()),
+        },
+        "scheduler": {
+            "running": bool(scheduler_service._scheduler and scheduler_service._scheduler.running),
+            "jobs": [
+                {"id": job.id, "next_run_time": job.next_run_time.isoformat() if job.next_run_time else None}
+                for job in (
+                    scheduler_service._scheduler.get_jobs()
+                    if scheduler_service._scheduler and scheduler_service._scheduler.running
+                    else []
+                )
+            ],
+        },
+        "services": _services(),
+    }
+
+
+@router.get("/backups")
+def list_backups(_=Depends(require_admin)):
+    return _list_backups()
+
+
+@router.post("/backups", status_code=201)
+def create_backup(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Create a consistent online SQLite snapshot (including WAL data)."""
+    db_file = _database_path()
+    if not db_file.is_file():
+        raise HTTPException(404, "Database file not found")
+    directory = _backup_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    name = f"hrms_{datetime.now().strftime('%Y%m%d_%H%M%S')}.db"
+    target = directory / name
+
+    source = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+    try:
+        destination = sqlite3.connect(str(target))
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+    except sqlite3.Error as exc:
+        target.unlink(missing_ok=True)
+        raise HTTPException(500, f"Backup failed: {exc}") from exc
+    finally:
+        source.close()
+
+    info = _backup_info(target)
+    db.add(AuditLog(
+        user_id=admin.id, action="system.backup.create", entity="system",
+        details={"filename": name, "size_bytes": info["size_bytes"]},
+    ))
+    db.commit()
+    return info
+
+
+@router.get("/backups/{filename}/download")
+def download_backup(filename: str, _=Depends(require_admin)):
+    path = _backup_record(filename)
+    return FileResponse(
+        str(path), media_type="application/octet-stream", filename=filename,
+    )
+
+
+@router.delete("/backups/{filename}")
+def delete_backup(filename: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    path = _backup_record(filename)
+    path.unlink()
+    db.add(AuditLog(
+        user_id=admin.id, action="system.backup.delete", entity="system",
+        details={"filename": filename},
+    ))
+    db.commit()
+    return {"deleted": filename}
+
+
+@router.post("/services/{name}/restart")
+def restart_service(name: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Restart a supervised service from a detached process so this request completes."""
+    known = {item["name"] for item in _services()}
+    if name not in known:
+        raise HTTPException(404, f"Unknown service '{name}'")
+
+    script = (
+        "import subprocess, sys, time; "
+        "time.sleep(0.7); "
+        "subprocess.run(['supervisorctl', 'restart', sys.argv[1]], check=False)"
+    )
+    subprocess.Popen(
+        [sys.executable, "-c", script, name],
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    db.add(AuditLog(
+        user_id=admin.id, action=f"system.service.restart.{name}", entity="system",
+        details={"service": name},
+    ))
+    db.commit()
+    return {"service": name, "restarting": True, "message": f"Restart of {name} initiated"}

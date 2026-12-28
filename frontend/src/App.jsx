@@ -22,6 +22,7 @@ import Letters from './pages/Letters'
 import Appraisals from './pages/Appraisals'
 import AccessControl from './pages/AccessControl'
 import AuditTrail from './pages/AuditTrail'
+import SystemAdmin from './pages/SystemAdmin'
 import MyPortal from './pages/MyPortal'
 
 function Protected() {
@@ -64,6 +65,7 @@ export default function App() {
             <Route path="/payroll" element={<Guard perm={['payroll.view', 'payslip.view']}><Payroll /></Guard>} />
             <Route path="/access" element={<Guard perm={['access.view']}><AccessControl /></Guard>} />
             <Route path="/audit" element={<Guard perm={['access.manage']}><AuditTrail /></Guard>} />
+            <Route path="/system" element={<Guard perm={['access.manage']}><SystemAdmin /></Guard>} />
             <Route path="/portal" element={<MyPortal />} />
           </Route>
         </Route>

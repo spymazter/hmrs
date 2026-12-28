@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3, BriefcaseBusiness, Building2, CakeSlice, CalendarCheck2, CalendarRange, ChevronDown, ClipboardList,
-  Coffee, FileBarChart, FileText, Fingerprint, History, LayoutDashboard, LogOut, MapPin, Megaphone, Menu, ScrollText, ShieldCheck, Star, UserCircle2, Users, Wallet, X, KeyRound,
+  Coffee, DatabaseBackup, FileBarChart, FileText, Fingerprint, History, LayoutDashboard, LogOut, MapPin, Megaphone, Menu, ScrollText, ShieldCheck, Star, UserCircle2, Users, Wallet, X, KeyRound,
 } from 'lucide-react'
 import api, { errorMessage } from '../api'
 import { useAuth } from '../context/AuthContext'
@@ -40,6 +40,7 @@ const NAV = [
     { to: '/payroll', label: 'Payroll & slips', icon: Wallet, perm: ['payroll.view', 'payslip.view'] },
     { to: '/access', label: 'Roles & access', icon: ShieldCheck, perm: ['access.view'] },
     { to: '/audit', label: 'Audit trail', icon: History, perm: ['access.manage'] },
+    { to: '/system', label: 'System & backups', icon: DatabaseBackup, perm: ['access.manage'] },
   ] },
   { section: 'Self service', items: [
     { to: '/portal', label: 'My portal', icon: UserCircle2, perm: ['self.portal'] },
@@ -69,6 +70,7 @@ const TITLES = {
   '/payroll': ['Payroll', 'Salary structures, processing and payslips'],
   '/access': ['Roles & access', 'Users, roles and combined role groups'],
   '/audit': ['Audit trail', 'Who changed what across the application'],
+  '/system': ['System & backups', 'Runtime stats, database backups and service controls'],
   '/portal': ['My portal', 'Your attendance, leaves and salary slips'],
   '/notice-board': ['Notice board', 'Circulars issued by HR for employees'],
 }

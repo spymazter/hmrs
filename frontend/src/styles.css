@@ -96,6 +96,10 @@ button, input, select, textarea { font: inherit; }
 .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 16px; }
+.kv-grid > div { display: flex; flex-direction: column; gap: 3px; }
+.kv-grid span { font-size: 11px; color: var(--slate-500); }
+.kv-grid strong { font-size: 13px; color: var(--slate-900); word-break: break-all; }
 
 .card { background: #fff; border: 1px solid var(--slate-200); border-radius: var(--radius); box-shadow: var(--shadow); }
 .card-head { padding: 16px 18px; border-bottom: 1px solid var(--slate-200); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
