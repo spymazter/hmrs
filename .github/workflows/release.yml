@@ -48,6 +48,9 @@ jobs:
           tags: |
             spymazter/hmrs:${{ env.RELEASE_VERSION }}
             spymazter/hmrs:latest
+          build-args: |
+            APP_VERSION=${{ env.RELEASE_VERSION }}
+            APP_COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

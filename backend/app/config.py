@@ -4,8 +4,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     APP_NAME: str = "HRMS"
     APP_VERSION: str = "1.0.0"
+    APP_COMMIT: str = "dev"
     SECRET_KEY: str = "please-change-this-secret-key-in-production"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+
+    # Software update settings (admin-only System page).
+    GITHUB_REPO: str = "spymazter/hmrs"
+    GITHUB_TOKEN: str = ""
+    UPDATE_IMAGE_REPO: str = "spymazter/hmrs"
+    UPDATE_CONTAINER_NAME: str = "hrms"
+    SELF_UPDATE_ENABLED: bool = False
+    DOCKER_SOCKET: str = "/var/run/docker.sock"
+    DOCKER_HOST_SOCKET: str = "/var/run/docker.sock"
+    UPDATE_CHECK_TTL_SECONDS: int = 300
 
     # Used only when the database is created for the first time. For an existing
     # database, reset credentials with: python -m cli.admin reset-password

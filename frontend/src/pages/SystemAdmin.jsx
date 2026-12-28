@@ -15,12 +15,15 @@ const duration = (seconds) => {
 export default function SystemAdmin() {
   const [stats, setStats] = useState(null)
   const [backups, setBackups] = useState([])
+  const [software, setSoftware] = useState(null)
+  const [softwareLoading, setSoftwareLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [confirmRestart, setConfirmRestart] = useState(null)
   const [confirmRestore, setConfirmRestore] = useState(null)
   const [confirmLocalRestore, setConfirmLocalRestore] = useState(null)
+  const [confirmUpdate, setConfirmUpdate] = useState(null)
   const fileRestoreRef = useRef(null)
   const pollRef = useRef(null)
 
@@ -38,10 +41,23 @@ export default function SystemAdmin() {
     }
   }, [])
 
+  const loadSoftware = useCallback(async (refresh = false) => {
+    setSoftwareLoading(true)
+    try {
+      const r = await api.get(`/system/software${refresh ? '?refresh=true' : ''}`)
+      setSoftware(r.data)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setSoftwareLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     load()
+    loadSoftware()
     return () => { if (pollRef.current) clearTimeout(pollRef.current) }
-  }, [load])
+  }, [load, loadSoftware])
 
   const takeBackup = async () => {
     setBusy('backup'); setError(''); setNotice('')
@@ -121,6 +137,32 @@ export default function SystemAdmin() {
     } catch (err) { setError(errorMessage(err)); setBusy('') }
   }
 
+  const applySoftwareUpdate = async (version) => {
+    setConfirmUpdate(null)
+    setBusy(`software-apply:${version}`); setError(''); setNotice('')
+    try {
+      const r = await api.post('/system/software/apply', { version })
+      setNotice(r.data.message || `Update to ${version} started; backend restarting…`)
+      let tries = 0
+      const poll = async () => {
+        tries += 1
+        try {
+          const res = await api.get('/system/software')
+          if (res.data?.current?.version === version) {
+            window.location.reload()
+            return
+          }
+        } catch { /* backend restarting */ }
+        if (tries < 45) pollRef.current = setTimeout(poll, 2000)
+        else {
+          setBusy('')
+          setError('The update was started, but the backend did not report the new version in time. Refresh the page to check.')
+        }
+      }
+      pollRef.current = setTimeout(poll, 3000)
+    } catch (err) { setError(errorMessage(err)); setBusy('') }
+  }
+
   const restart = async (service) => {
     setConfirmRestart(null)
     setBusy(`restart:${service.name}`); setError(''); setNotice('')
@@ -174,6 +216,52 @@ export default function SystemAdmin() {
           foot={`${runningCount}/${services.length} services running`} color="#16a34a" />
       </div>
 
+      <Card title="Software management" subtitle="Check GitHub releases and apply container updates"
+        style={{ marginBottom: 16 }}
+        actions={<div className="row-actions">
+          <button className="btn btn-outline btn-sm" onClick={() => loadSoftware(true)} disabled={softwareLoading || !!busy}>
+            <RefreshCw size={14} /> {softwareLoading ? 'Checking…' : 'Check for updates'}
+          </button>
+          {software?.update_available && software.latest?.version && (
+            <button className="btn btn-primary btn-sm" disabled={!!busy || !software.docker?.apply_supported}
+              onClick={() => setConfirmUpdate(software.latest.version)}>
+              <RotateCcw size={14} /> Apply {software.latest.version}
+            </button>
+          )}
+        </div>}>
+        {!software && <div className="sub">Checking for updates…</div>}
+        {software && <>
+          <div className="kv-grid">
+            <div><span>Current version</span><strong>{software.current.version}</strong></div>
+            <div><span>Build commit</span><strong>{(software.current.commit || '—').slice(0, 12)}</strong></div>
+            <div><span>Container image</span><strong>{software.current.image || '—'}</strong></div>
+            <div><span>Latest GitHub release</span><strong>{software.latest?.version || 'None'}</strong></div>
+            <div><span>Update status</span><strong>{software.message}</strong></div>
+            <div><span>One-click updates</span><strong>{software.docker?.apply_supported ? 'Ready' : 'Unavailable'}</strong></div>
+          </div>
+          {software.state === 'check_error' && <Notice type="error">{software.message}</Notice>}
+          {software.update_available && software.latest && <>
+            <Notice type="info">
+              <strong>{software.latest.version}</strong> is available
+              {software.latest.published_at ? ` (published ${software.latest.published_at.slice(0, 10)})` : ''}.
+              {software.latest.html_url && <> <a href={software.latest.html_url} target="_blank" rel="noreferrer">View release</a></>}
+            </Notice>
+            {software.latest.notes && <div style={{ marginTop: 8 }}>
+              <div className="sub">Release notes</div>
+              <div style={{ whiteSpace: 'pre-wrap', fontSize: 12, maxHeight: 140, overflowY: 'auto' }}>{software.latest.notes}</div>
+            </div>}
+          </>}
+          {software.state === 'no_release' && <Notice type="info">{software.message}</Notice>}
+          {software.docker && !software.docker.apply_supported && (
+            <Notice type="info">
+              {software.docker.reason} Mount <code>/var/run/docker.sock</code> into the container and set
+              <code> SELF_UPDATE_ENABLED=true</code> to enable one-click updates.
+            </Notice>
+          )}
+          {software.checked_at && <div className="sub" style={{ marginTop: 8 }}>Last checked: {software.checked_at.replace('T', ' ')}</div>}
+        </>}
+      </Card>
+
       <Card title="Database & backups" subtitle="Consistent online SQLite snapshots including WAL data · restore a server backup or choose a local .db file"
         actions={<div className="row-actions">
           <button className="btn btn-outline btn-sm" onClick={() => fileRestoreRef.current?.click()} disabled={!!busy}>
@@ -222,6 +310,16 @@ export default function SystemAdmin() {
         footer={<><button className="btn btn-outline" onClick={() => setConfirmRestart(null)}>Cancel</button>
           <button className="btn btn-primary" onClick={() => restart(confirmRestart)}>Restart service</button></>}>
         <p>Restarting <strong>{confirmRestart?.name}</strong> will briefly interrupt the application. Any active requests may be dropped; saved data is unaffected.</p>
+      </Modal>
+
+      <Modal open={!!confirmUpdate} onClose={() => setConfirmUpdate(null)}
+        title={`Apply update ${confirmUpdate || ''}?`}
+        footer={<><button className="btn btn-outline" onClick={() => setConfirmUpdate(null)}>Cancel</button>
+          <button className="btn btn-primary" onClick={() => applySoftwareUpdate(confirmUpdate)} disabled={!!busy}>
+            <RotateCcw size={14} /> Apply update
+          </button></>}>
+        <p>The app will pull <strong>{software?.latest?.image}</strong>, replace the running container (keeping the database volume) and restart the backend.</p>
+        <p style={{ marginTop: 8 }}>Current version: <strong>{software?.current?.version}</strong> → <strong>{confirmUpdate}</strong>. Active requests will be interrupted briefly. Your data is preserved.</p>
       </Modal>
 
       <Modal open={!!confirmRestore} onClose={() => setConfirmRestore(null)}

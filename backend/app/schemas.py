@@ -794,6 +794,10 @@ class SalaryAdvanceOut(ORMBase):
     updated_at: Optional[datetime] = None
 
 
+class SoftwareUpdateApplyRequest(BaseModel):
+    version: str
+
+
 class PayslipDownloadRequest(BaseModel):
     # Empty means "all periods available to this user".
     period_ids: list[int] = []

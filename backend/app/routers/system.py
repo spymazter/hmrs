@@ -18,7 +18,10 @@ from app.auth import require, require_admin
 from app.config import settings
 from app.database import engine, get_db
 from app.models import AttendanceRecord, AuditLog, PunchLog, User
+from app.schemas import SoftwareUpdateApplyRequest
 from app.services import scheduler as scheduler_service
+from app.services.docker_api import DockerAPIError
+from app.services.software_update import apply_update, software_status
 
 router = APIRouter(prefix="/api/system", tags=["System"])
 
@@ -244,6 +247,7 @@ def system_stats(db: Session = Depends(get_db), _=Depends(require_admin)):
     return {
         "app": settings.APP_NAME,
         "version": settings.APP_VERSION,
+        "commit": settings.APP_COMMIT,
         "server_time": datetime.now().isoformat(timespec="seconds"),
         "host_uptime_seconds": round(float(Path("/proc/uptime").read_text().split()[0])) if Path("/proc/uptime").exists() else None,
         "python_version": sys.version.split()[0],
@@ -279,6 +283,28 @@ def system_stats(db: Session = Depends(get_db), _=Depends(require_admin)):
         },
         "services": _services(),
     }
+
+
+@router.get("/software")
+def software_info(refresh: bool = False, _=Depends(require_admin)):
+    """Current build plus latest GitHub release and self-update capability."""
+    return software_status(refresh=refresh)
+
+
+@router.post("/software/apply")
+def software_apply(
+    payload: SoftwareUpdateApplyRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    try:
+        return apply_update(db, admin, payload.version)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except DockerAPIError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/backups")

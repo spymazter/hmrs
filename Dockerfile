@@ -9,9 +9,13 @@ RUN npm run build
 
 FROM python:3.11-slim
 
+ARG APP_VERSION=1.0.0
+ARG APP_COMMIT=dev
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    TZ=Asia/Kolkata
+    TZ=Asia/Kolkata \
+    APP_VERSION=${APP_VERSION} \
+    APP_COMMIT=${APP_COMMIT}
 
 WORKDIR /app
 

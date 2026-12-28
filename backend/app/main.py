@@ -204,4 +204,7 @@ for router in (
 
 @app.get("/api/health", tags=["System"])
 def health():
-    return {"status": "ok", "app": settings.APP_NAME, "version": settings.APP_VERSION}
+    return {
+        "status": "ok", "app": settings.APP_NAME,
+        "version": settings.APP_VERSION, "commit": settings.APP_COMMIT,
+    }

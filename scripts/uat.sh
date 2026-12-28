@@ -11,7 +11,10 @@ COMMAND="${1:-all}"
 
 build_image() {
   echo "==> Building UAT image ${IMAGE} from commit ${SHA}"
-  docker build -t "${IMAGE}" .
+  docker build \
+    --build-arg "APP_COMMIT=${SHA}" \
+    --build-arg "APP_VERSION=${APP_VERSION:-1.0.0}" \
+    -t "${IMAGE}" .
 }
 
 run_tests() {

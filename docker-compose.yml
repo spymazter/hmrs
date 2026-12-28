@@ -28,8 +28,17 @@ services:
       DEFAULT_SHIFT_NAME: ${DEFAULT_SHIFT_NAME:-General Shift}
       PDF_DIR: ./data/pdfs
       DOCUMENT_DIR: ./data/documents
+      # Admin UI software update checks GitHub releases and can recreate this container.
+      GITHUB_REPO: ${GITHUB_REPO:-spymazter/hmrs}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      UPDATE_IMAGE_REPO: ${UPDATE_IMAGE_REPO:-spymazter/hmrs}
+      UPDATE_CONTAINER_NAME: ${UPDATE_CONTAINER_NAME:-hrms}
+      SELF_UPDATE_ENABLED: ${SELF_UPDATE_ENABLED:-true}
+      DOCKER_SOCKET: /var/run/docker.sock
+      DOCKER_HOST_SOCKET: /var/run/docker.sock
     volumes:
       - hrms-data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "7090:80"
 
