@@ -36,7 +36,16 @@ def _quote(value: str) -> str:
     return urllib.parse.quote(str(value), safe="")
 
 
-def build_create_body(old: dict, image: str) -> dict:
+def _image_env_map(image_info: dict | None) -> dict[str, str]:
+    values = {}
+    for item in ((image_info or {}).get("Config") or {}).get("Env") or []:
+        if "=" in str(item):
+            key, value = str(item).split("=", 1)
+            values[key] = value
+    return values
+
+
+def build_create_body(old: dict, image: str, old_image: dict | None = None) -> dict:
     """Build a create-container payload from an existing container's inspect data."""
     config = old.get("Config") or {}
     host = old.get("HostConfig") or {}
@@ -44,9 +53,19 @@ def build_create_body(old: dict, image: str) -> dict:
         key: value for key, value in (config.get("Labels") or {}).items()
         if key != "com.docker.compose.image"
     }
+    # Keep deployment-specific environment values (compose/.env) but drop
+    # values inherited from the old image so the new image provides its own
+    # APP_VERSION, APP_COMMIT, PYTHON_* and other image defaults.
+    old_image_env = _image_env_map(old_image)
+    env = []
+    for item in config.get("Env") or []:
+        key, _, value = str(item).partition("=")
+        if key in old_image_env and old_image_env[key] == value:
+            continue
+        env.append(item)
     body = {
         "Image": image,
-        "Env": list(config.get("Env") or []),
+        "Env": env,
         "Cmd": config.get("Cmd"),
         "Entrypoint": config.get("Entrypoint"),
         "WorkingDir": config.get("WorkingDir") or "/app",
@@ -139,8 +158,9 @@ def apply_update(client: DockerClient, container_ref: str, image: str) -> str:
     old_name = (old.get("Name") or "").lstrip("/")
     if not old_name:
         raise RuntimeError("Could not determine the existing container name")
-
-    body = build_create_body(old, image)
+    old_image_ref = (old.get("Config") or {}).get("Image") or ""
+    old_image = client.inspect_image(old_image_ref) if old_image_ref else None
+    body = build_create_body(old, image, old_image)
     backup_name = f"{old_name}-previous-{int(time.time())}"
     new_id = None
     stopped = False

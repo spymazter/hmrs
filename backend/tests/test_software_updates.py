@@ -159,7 +159,11 @@ def test_helper_create_body_preserves_runtime_configuration():
     old = {
         "Config": {
             "Hostname": "abc123",
-            "Env": ["SECRET_KEY=test", "DATABASE_URL=sqlite:///./data/hrms.db"],
+            "Image": "spymazter/hmrs:v1.0.0",
+            "Env": [
+                "SECRET_KEY=test", "DATABASE_URL=sqlite:///./data/hrms.db",
+                "APP_VERSION=v1.0.0", "APP_COMMIT=oldsha", "PYTHON_VERSION=3.11.18",
+            ],
             "Cmd": ["supervisord", "-c", "/etc/supervisor/conf.d/hrms.conf"],
             "WorkingDir": "/app",
             "ExposedPorts": {"80/tcp": {}},
@@ -176,10 +180,22 @@ def test_helper_create_body_preserves_runtime_configuration():
             "AutoRemove": False,
         },
     }
-    body = build_create_body(old, "spymazter/hmrs:v1.0.1")
+    old_image = {
+        "Config": {
+            "Env": [
+                "APP_VERSION=v1.0.0", "APP_COMMIT=oldsha",
+                "PYTHON_VERSION=3.11.18", "PATH=/usr/local/bin:/usr/bin",
+            ],
+        },
+    }
+    body = build_create_body(old, "spymazter/hmrs:v1.0.1", old_image)
     assert body["Image"] == "spymazter/hmrs:v1.0.1"
     assert "Hostname" not in body
-    assert body["Env"] == old["Config"]["Env"]
+    assert body["Env"] == [
+        "SECRET_KEY=test", "DATABASE_URL=sqlite:///./data/hrms.db",
+    ]
+    assert "APP_VERSION=v1.0.0" not in body["Env"]
+    assert "APP_COMMIT=oldsha" not in body["Env"]
     assert body["HostConfig"]["Binds"] == ["hrms_hrms-data:/app/data:rw"]
     assert body["HostConfig"]["PortBindings"] == old["HostConfig"]["PortBindings"]
     assert body["HostConfig"]["NetworkMode"] == "hrms_default"
