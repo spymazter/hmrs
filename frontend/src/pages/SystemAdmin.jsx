@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Database, Download, HardDrive, RefreshCw, Server, Trash2, Cpu } from 'lucide-react'
+import { Database, Download, HardDrive, RefreshCw, RotateCcw, Server, Trash2, Cpu } from 'lucide-react'
 import api, { errorMessage } from '../api'
 import { Badge, Card, DataTable, Modal, Notice, PageHead, Stat } from '../components/ui'
 
@@ -19,6 +19,7 @@ export default function SystemAdmin() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [confirmRestart, setConfirmRestart] = useState(null)
+  const [confirmRestore, setConfirmRestore] = useState(null)
   const pollRef = useRef(null)
 
   const load = useCallback(async (quiet = false) => {
@@ -69,6 +70,32 @@ export default function SystemAdmin() {
       setNotice(`Deleted backup ${row.filename}`)
       load(true)
     } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
+  }
+
+  const restoreBackup = async (row) => {
+    setConfirmRestore(null)
+    setBusy(`restore:${row.filename}`); setError(''); setNotice('')
+    try {
+      const r = await api.post(`/system/backups/${encodeURIComponent(row.filename)}/restore`)
+      setNotice(`Restored ${r.data.filename}. Safety backup: ${r.data.safety_backup}. Backend is restarting…`)
+      let tries = 0
+      const poll = async () => {
+        tries += 1
+        try {
+          const res = await fetch('/api/health', { cache: 'no-store' })
+          if (res.ok) {
+            window.location.reload()
+            return
+          }
+        } catch { /* backend still restarting */ }
+        if (tries < 30) pollRef.current = setTimeout(poll, 1000)
+        else {
+          setBusy('')
+          setError('Restore completed, but the backend did not respond in time. Refresh the page manually.')
+        }
+      }
+      pollRef.current = setTimeout(poll, 1500)
+    } catch (err) { setError(errorMessage(err)); setBusy('') }
   }
 
   const restart = async (service) => {
@@ -124,7 +151,7 @@ export default function SystemAdmin() {
           foot={`${runningCount}/${services.length} services running`} color="#16a34a" />
       </div>
 
-      <Card title="Database & backups" subtitle="Consistent online SQLite snapshot including WAL data"
+      <Card title="Database & backups" subtitle="Consistent online SQLite snapshots including WAL data · restoring replaces live data after an automatic safety backup"
         actions={<button className="btn btn-primary btn-sm" onClick={takeBackup} disabled={busy === 'backup'}>
           <Database size={14} /> {busy === 'backup' ? 'Creating…' : 'Take backup'}
         </button>}>
@@ -143,6 +170,7 @@ export default function SystemAdmin() {
           { label: 'Size', render: (r) => mb(r.size_bytes) },
           { label: 'Created', render: (r) => r.created_at?.replace('T', ' ') },
           { label: 'Actions', className: 'text-right', render: (r) => <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => setConfirmRestore(r)}><RotateCcw size={13} /> Restore</button>
             <button className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => downloadBackup(r)}><Download size={13} /> Download</button>
             <button className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => removeBackup(r)}><Trash2 size={13} /> Delete</button>
           </div> },
@@ -165,6 +193,16 @@ export default function SystemAdmin() {
         footer={<><button className="btn btn-outline" onClick={() => setConfirmRestart(null)}>Cancel</button>
           <button className="btn btn-primary" onClick={() => restart(confirmRestart)}>Restart service</button></>}>
         <p>Restarting <strong>{confirmRestart?.name}</strong> will briefly interrupt the application. Any active requests may be dropped; saved data is unaffected.</p>
+      </Modal>
+
+      <Modal open={!!confirmRestore} onClose={() => setConfirmRestore(null)}
+        title={`Restore backup ${confirmRestore?.filename || ''}?`}
+        footer={<><button className="btn btn-outline" onClick={() => setConfirmRestore(null)}>Cancel</button>
+          <button className="btn btn-danger" onClick={() => restoreBackup(confirmRestore)} disabled={!!busy}>
+            <RotateCcw size={14} /> Restore database
+          </button></>}>
+        <p>Restoring replaces the <strong>entire current database</strong> — employees, attendance, payroll, users and passwords — with this backup.</p>
+        <p style={{ marginTop: 8 }}>A safety backup of the current database is created automatically first. The backend will restart, and you may need to sign in again with the credentials from the restored backup.</p>
       </Modal>
     </>
   )

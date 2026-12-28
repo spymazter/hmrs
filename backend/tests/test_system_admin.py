@@ -96,6 +96,88 @@ def test_backup_captures_wal_data_and_can_be_downloaded_and_deleted(monkeypatch,
         db.close()
 
 
+def test_restore_backup_replaces_database_and_keeps_safety_copy(monkeypatch, tmp_path):
+    db_file = tmp_path / "hrms.db"
+    con = sqlite3.connect(db_file)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT)")
+    con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
+    con.execute("CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT)")
+    con.execute(
+        "CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, user_id INTEGER, "
+        "action TEXT, entity TEXT, details TEXT, created_at TEXT)"
+    )
+    con.execute("INSERT INTO employees VALUES (1, 'Asha')")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(system.settings, "DATABASE_URL", f"sqlite:///{db_file}")
+    restarted = []
+    monkeypatch.setattr(system, "_schedule_restart", lambda name: restarted.append(name))
+
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin = _user(db, "restore-admin", "access.manage")
+        info = system.create_backup(db, admin)
+
+        con = sqlite3.connect(db_file)
+        con.execute("UPDATE employees SET name = 'Changed' WHERE id = 1")
+        con.commit()
+        con.close()
+
+        result = system.restore_backup(info["filename"], db, admin)
+        assert result["restored"] == info["filename"]
+        assert result["restarting"] is True
+        assert restarted == ["backend"]
+        assert result["safety_backup"] != info["filename"]
+        assert system.BACKUP_NAME.match(result["safety_backup"])
+
+        safety = system._backup_record(result["safety_backup"])
+        con = sqlite3.connect(safety)
+        try:
+            assert con.execute("SELECT name FROM employees WHERE id = 1").fetchone() == ("Changed",)
+        finally:
+            con.close()
+
+        con = sqlite3.connect(db_file)
+        try:
+            assert con.execute("SELECT name FROM employees WHERE id = 1").fetchone() == ("Asha",)
+            assert con.execute(
+                "SELECT action FROM audit_logs ORDER BY id DESC LIMIT 1"
+            ).fetchone() == ("system.backup.restore",)
+        finally:
+            con.close()
+
+        names = [item["filename"] for item in system.list_backups()]
+        assert info["filename"] in names
+        assert result["safety_backup"] in names
+    finally:
+        db.close()
+
+
+def test_restore_rejects_invalid_backup_file(monkeypatch, tmp_path):
+    db_file = tmp_path / "hrms.db"
+    con = sqlite3.connect(db_file)
+    con.execute("CREATE TABLE employees (id INTEGER PRIMARY KEY)")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(system.settings, "DATABASE_URL", f"sqlite:///{db_file}")
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    bad = backups / "hrms_20260101_000000.db"
+    bad.write_bytes(b"this is not a sqlite database")
+
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin = _user(db, "bad-restore-admin", "access.manage")
+        with pytest.raises(HTTPException) as exc:
+            system.restore_backup(bad.name, db, admin)
+        assert exc.value.status_code == 400
+    finally:
+        db.close()
+
+
 def test_restart_service_detached_and_audited(monkeypatch):
     monkeypatch.setattr(system, "_services", lambda: [{"name": "backend", "status": "RUNNING"}, {"name": "nginx", "status": "RUNNING"}])
     calls = []

@@ -1,9 +1,11 @@
+import json
 import os
 import re
 import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -20,7 +22,7 @@ from app.services import scheduler as scheduler_service
 
 router = APIRouter(prefix="/api/system", tags=["System"])
 
-BACKUP_NAME = re.compile(r"^hrms_\d{8}_\d{6}\.db$")
+BACKUP_NAME = re.compile(r"^hrms_\d{8}_\d{6}(?:_\d+)?\.db$")
 SERVICE_LINE = re.compile(r"^(\S+)\s+(\S+)(?:\s+pid\s+(\d+),\s+uptime\s+(.+?))?\s*$")
 
 
@@ -59,6 +61,84 @@ def _backup_record(filename: str) -> Path:
     if path.parent != _backup_dir().resolve() or not path.is_file():
         raise HTTPException(404, "Backup not found")
     return path
+
+
+def _new_backup_target() -> Path:
+    directory = _backup_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    target = directory / f"hrms_{stamp}.db"
+    counter = 2
+    while target.exists():
+        target = directory / f"hrms_{stamp}_{counter}.db"
+        counter += 1
+    return target
+
+
+def _validate_backup_database(path: Path) -> None:
+    try:
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            check = connection.execute("PRAGMA integrity_check").fetchone()
+            if not check or check[0] != "ok":
+                raise HTTPException(400, "Selected backup failed the SQLite integrity check")
+            tables = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if not {"users", "employees", "roles"} <= tables:
+                raise HTTPException(400, "Selected file is not an HRMS database backup")
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        raise HTTPException(400, f"Could not read selected backup: {exc}") from exc
+
+
+def _schedule_restart(service_name: str) -> None:
+    script = (
+        "import subprocess, sys, time; "
+        "time.sleep(0.7); "
+        "subprocess.run(['supervisorctl', 'restart', sys.argv[1]], check=False)"
+    )
+    subprocess.Popen(
+        [sys.executable, "-c", script, service_name],
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def _record_restore_audit(
+    db_file: Path, admin_id: int, filename: str, safety_filename: str,
+) -> None:
+    connection = sqlite3.connect(str(db_file))
+    try:
+        has_audit = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'audit_logs'"
+        ).fetchone()
+        if not has_audit:
+            return
+        user = connection.execute(
+            "SELECT 1 FROM users WHERE id = ?", (admin_id,),
+        ).fetchone()
+        connection.execute(
+            "INSERT INTO audit_logs (user_id, action, entity, details, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (
+                admin_id if user else None,
+                "system.backup.restore",
+                "system",
+                json.dumps({"filename": filename, "safety_backup": safety_filename}),
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f"),
+            ),
+        )
+        connection.commit()
+    except sqlite3.Error:
+        connection.rollback()
+    finally:
+        connection.close()
 
 
 def _supervisorctl(*args: str) -> tuple[int, str]:
@@ -211,10 +291,8 @@ def create_backup(db: Session = Depends(get_db), admin: User = Depends(require_a
     db_file = _database_path()
     if not db_file.is_file():
         raise HTTPException(404, "Database file not found")
-    directory = _backup_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    name = f"hrms_{datetime.now().strftime('%Y%m%d_%H%M%S')}.db"
-    target = directory / name
+    target = _new_backup_target()
+    name = target.name
 
     source = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
     try:
@@ -258,6 +336,48 @@ def delete_backup(filename: str, db: Session = Depends(get_db), admin: User = De
     return {"deleted": filename}
 
 
+@router.post("/backups/{filename}/restore")
+def restore_backup(filename: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Replace the live database with a backup after taking a safety snapshot."""
+    backup_path = _backup_record(filename)
+    _validate_backup_database(backup_path)
+    db_file = _database_path()
+    if not db_file.is_file():
+        raise HTTPException(404, "Live database file not found")
+
+    admin_id = admin.id
+    # Keep a reversible copy of the current database before overwriting it.
+    safety = create_backup(db, admin)
+
+    temp_path = db_file.with_name(f".{db_file.name}.restore-{int(time.time() * 1000)}")
+    try:
+        shutil.copy2(backup_path, temp_path)
+    except OSError as exc:
+        temp_path.unlink(missing_ok=True)
+        raise HTTPException(500, f"Could not prepare restore file: {exc}") from exc
+
+    try:
+        # Close the request session and stop background writers before swapping files.
+        db.close()
+        scheduler_service.shutdown_scheduler()
+        engine.dispose()
+        os.replace(temp_path, db_file)
+        for suffix in ("-wal", "-shm"):
+            db_file.with_name(db_file.name + suffix).unlink(missing_ok=True)
+    except OSError as exc:
+        temp_path.unlink(missing_ok=True)
+        raise HTTPException(500, f"Restore failed: {exc}") from exc
+
+    _record_restore_audit(db_file, admin_id, filename, safety["filename"])
+    _schedule_restart("backend")
+    return {
+        "restored": filename,
+        "safety_backup": safety["filename"],
+        "restarting": True,
+        "message": f"Restored {filename}; backend restarting",
+    }
+
+
 @router.post("/services/{name}/restart")
 def restart_service(name: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     """Restart a supervised service from a detached process so this request completes."""
@@ -265,18 +385,7 @@ def restart_service(name: str, db: Session = Depends(get_db), admin: User = Depe
     if name not in known:
         raise HTTPException(404, f"Unknown service '{name}'")
 
-    script = (
-        "import subprocess, sys, time; "
-        "time.sleep(0.7); "
-        "subprocess.run(['supervisorctl', 'restart', sys.argv[1]], check=False)"
-    )
-    subprocess.Popen(
-        [sys.executable, "-c", script, name],
-        start_new_session=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    _schedule_restart(name)
     db.add(AuditLog(
         user_id=admin.id, action=f"system.service.restart.{name}", entity="system",
         details={"service": name},

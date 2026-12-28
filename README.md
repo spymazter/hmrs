@@ -53,6 +53,15 @@ Open **http://localhost:7090**. The `hrms_hrms-data` volume preserves the databa
 
 Source code: **https://github.com/spymazter/hmrs**. The local `docker compose up -d --build` workflow still builds natively for the host architecture.
 
+## Environments
+
+| Environment | URL | Notes |
+|---|---|---|
+| UAT | `http://localhost:7090` (LAN: `http://192.168.20.94:7090`) | Local Docker container `hrms` on this workstation |
+| Production | `http://192.168.20.7` (port 80) | Production deployment |
+
+Implement and verify every change on the local Docker **UAT** instance first. After UAT verification, commit/push the source, publish the updated multi-arch image (when publishing is requested), and update production at `192.168.20.7` without deleting its persistent data volume.
+
 ## Default login
 
 | Login | Password | Access |
@@ -194,6 +203,7 @@ docker compose exec hrms python -m cli.advanced_reports --list-reports
 ## Notes
 
 - Data is stored in the named Docker volume `hrms-data` (`data/hrms.db`, generated PDFs and uploaded employee documents under `data/documents`).
+- Administrators can manage backups and services under **System & backups** (`/system`). Backups are consistent online SQLite snapshots in `/app/data/backups`. Restoring a backup (`POST /api/system/backups/{filename}/restore`) first verifies integrity and HRMS tables, creates an automatic safety backup of the current database, swaps in the selected backup and restarts the backend; the restored database's users and passwords replace the current ones, so sign in again with credentials from that backup.
 - Payroll working days are Monday–Friday minus configured holidays.
 - Payroll processing defaults to **`scope=device`**: only live biometric employees (`DEV-*`) are paid, using their device attendance; demo `EMP-*` slips for that period are replaced. Salary structures must be imported first — processing fails with a clear message instead of generating zero-pay slips. Use `{"scope":"all","replace_existing":false}` via the API if you intentionally want the old behaviour.
 - The Salary structures and Salary slips lists also default to live `DEV-*` records only. Add `?include_demo=true` to either endpoint to inspect seeded demo data; self-service users always retain access to their own slip.
