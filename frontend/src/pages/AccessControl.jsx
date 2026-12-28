@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { KeyRound, Plus, ShieldCheck, Users, Layers3 } from 'lucide-react'
 import api, { errorMessage } from '../api'
+import { useAuth } from '../context/AuthContext'
 import { Badge, Card, DataTable, Field, Modal, Notice, PageHead, SearchableSelect } from '../components/ui'
 
 const ACTIVE_OPTIONS = [
@@ -9,6 +10,7 @@ const ACTIVE_OPTIONS = [
 ]
 
 export default function AccessControl() {
+  const { user: currentUser, refreshUser } = useAuth()
   const [tab, setTab] = useState('users')
   const [users, setUsers] = useState([])
   const [roles, setRoles] = useState([])
@@ -21,6 +23,12 @@ export default function AccessControl() {
   const [groupModal, setGroupModal] = useState(null)
   const [userModal, setUserModal] = useState(null)
   const [assignModal, setAssignModal] = useState(null)
+
+  const isAdmin = Boolean(currentUser?.is_admin)
+  const grantsElevated = (r) => (r?.name || '').trim().toLowerCase() === 'admin' || (r?.permissions || []).includes('access.manage')
+  const groupGrantsElevated = (g) => (g?.roles || []).some(grantsElevated)
+  const assignableRoles = isAdmin ? roles : roles.filter((r) => !grantsElevated(r))
+  const assignableGroups = isAdmin ? groups : groups.filter((g) => !groupGrantsElevated(g))
 
   const load = () => {
     api.get('/access/users').then((r) => setUsers(r.data)).catch((e) => setError(errorMessage(e)))
@@ -41,7 +49,7 @@ export default function AccessControl() {
       const payload = { name: roleModal.name, description: roleModal.description, permissions: roleModal.permissions || [] }
       if (roleModal.id) await api.put(`/access/roles/${roleModal.id}`, payload)
       else await api.post('/access/roles', payload)
-      setRoleModal(null); setNotice('Role saved'); load()
+      setRoleModal(null); setNotice('Role saved'); load(); refreshUser()
     } catch (err) { setError(errorMessage(err)) }
   }
 
@@ -50,7 +58,7 @@ export default function AccessControl() {
       const payload = { name: groupModal.name, description: groupModal.description, role_ids: groupModal.role_ids || [] }
       if (groupModal.id) await api.put(`/access/groups/${groupModal.id}`, payload)
       else await api.post('/access/groups', payload)
-      setGroupModal(null); setNotice('Role group saved'); load()
+      setGroupModal(null); setNotice('Role group saved'); load(); refreshUser()
     } catch (err) { setError(errorMessage(err)) }
   }
 
@@ -65,14 +73,14 @@ export default function AccessControl() {
         await api.put(`/access/users/${userModal.id}`, payload)
       }
       else await api.post('/access/users', payload)
-      setUserModal(null); setNotice('User saved'); load()
+      setUserModal(null); setNotice('User saved'); load(); refreshUser()
     } catch (err) { setError(errorMessage(err)) }
   }
 
   const assign = async () => {
     try {
       await api.post(`/access/users/${assignModal.id}/assign`, { role_ids: assignModal.role_ids || [], group_ids: assignModal.group_ids || [] })
-      setAssignModal(null); setNotice('Roles and groups assigned'); load()
+      setAssignModal(null); setNotice('Roles and groups assigned'); load(); refreshUser()
     } catch (err) { setError(errorMessage(err)) }
   }
 
@@ -92,6 +100,10 @@ export default function AccessControl() {
         <Card title="Users and their effective access" actions={<button className="btn btn-primary btn-sm" onClick={() => setUserModal({ username: '', password: '', full_name: '', email: '', employee_id: '', is_active: true, role_ids: [], group_ids: [] })}><Plus size={14} /> Add user</button>}>
           <DataTable rows={users} emptyText="No users" columns={[
             { label: 'User', render: (r) => <><span className="strong">{r.full_name || r.username}</span><span className="sub">@{r.username}</span></> },
+            { label: 'Assigned roles', render: (r) => {
+              const items = r.effective_roles?.length ? r.effective_roles : r.roles
+              return items.length ? items.map((x) => <span className="chip" key={x.id}>{x.name}</span>) : '—'
+            } },
             { label: 'Direct roles', render: (r) => r.roles.length ? r.roles.map((x) => <span className="chip" key={x.id}>{x.name}</span>) : '—' },
             { label: 'Role groups', render: (r) => r.groups.length ? r.groups.map((x) => <Badge key={x.id} status="purple">{x.name}</Badge>) : '—' },
             { label: 'Effective permissions', render: (r) => <span className="chip">{r.permissions.length} permissions</span> },
@@ -161,7 +173,7 @@ export default function AccessControl() {
           <Field label="Description"><input value={groupModal.description || ''} onChange={(e) => setGroupModal({ ...groupModal, description: e.target.value })} /></Field>
           <Field label="Combine roles" full hint="Select two or more roles to create a composite role group">
             <div className="check-grid">
-              {roles.map((r) => <label className="check-item" key={r.id}>
+              {assignableRoles.map((r) => <label className="check-item" key={r.id}>
                 <input type="checkbox" checked={(groupModal.role_ids || []).includes(r.id)} onChange={() => toggleInList(groupModal, setGroupModal, 'role_ids', r.id)} />
                 <span>{r.name}</span>
               </label>)}
@@ -181,8 +193,8 @@ export default function AccessControl() {
           <Field label="Linked employee"><SearchableSelect value={userModal.employee_id || ''} onChange={(v) => setUserModal({ ...userModal, employee_id: v ? +v : null })} options={employees.map((e) => ({ value: e.id, label: `${e.employee_code} — ${e.full_name || `${e.first_name} ${e.last_name}`}` }))} placeholder="—" /></Field>
           <Field label="Status"><SearchableSelect value={userModal.is_active ? 'active' : 'inactive'} onChange={(v) => setUserModal({ ...userModal, is_active: v === 'active' })} options={ACTIVE_OPTIONS} clearable={false} /></Field>
           {!userModal.id && <>
-            <Field label="Direct roles" full><div className="check-grid">{roles.map((r) => <label className="check-item" key={r.id}><input type="checkbox" checked={(userModal.role_ids || []).includes(r.id)} onChange={() => toggleInList(userModal, setUserModal, 'role_ids', r.id)} /><span>{r.name}</span></label>)}</div></Field>
-            <Field label="Role groups" full><div className="check-grid">{groups.map((g) => <label className="check-item" key={g.id}><input type="checkbox" checked={(userModal.group_ids || []).includes(g.id)} onChange={() => toggleInList(userModal, setUserModal, 'group_ids', g.id)} /><span>{g.name}</span></label>)}</div></Field>
+            <Field label="Direct roles" full><div className="check-grid">{assignableRoles.map((r) => <label className="check-item" key={r.id}><input type="checkbox" checked={(userModal.role_ids || []).includes(r.id)} onChange={() => toggleInList(userModal, setUserModal, 'role_ids', r.id)} /><span>{r.name}</span></label>)}</div></Field>
+            <Field label="Role groups" full><div className="check-grid">{assignableGroups.map((g) => <label className="check-item" key={g.id}><input type="checkbox" checked={(userModal.group_ids || []).includes(g.id)} onChange={() => toggleInList(userModal, setUserModal, 'group_ids', g.id)} /><span>{g.name}</span></label>)}</div></Field>
           </>}
         </div>}
       </Modal>
@@ -191,8 +203,8 @@ export default function AccessControl() {
       <Modal open={!!assignModal} onClose={() => setAssignModal(null)} title={`Assign access — ${assignModal?.username}`} width={640}
         footer={<><button className="btn btn-outline" onClick={() => setAssignModal(null)}>Cancel</button><button className="btn btn-primary" onClick={assign}>Apply assignment</button></>}>
         {assignModal && <div className="form-grid">
-          <Field label="Direct roles" full hint="Permissions from these roles are added directly"><div className="check-grid">{roles.map((r) => <label className="check-item" key={r.id}><input type="checkbox" checked={(assignModal.role_ids || []).includes(r.id)} onChange={() => toggleInList(assignModal, setAssignModal, 'role_ids', r.id)} /><span>{r.name}</span></label>)}</div></Field>
-          <Field label="Role groups" full hint="Each group contributes all of its combined roles"><div className="check-grid">{groups.map((g) => <label className="check-item" key={g.id}><input type="checkbox" checked={(assignModal.group_ids || []).includes(g.id)} onChange={() => toggleInList(assignModal, setAssignModal, 'group_ids', g.id)} /><span>{g.name} ({g.roles.map((r) => r.name).join(' + ')})</span></label>)}</div></Field>
+          <Field label="Direct roles" full hint="Permissions from these roles are added directly"><div className="check-grid">{assignableRoles.map((r) => <label className="check-item" key={r.id}><input type="checkbox" checked={(assignModal.role_ids || []).includes(r.id)} onChange={() => toggleInList(assignModal, setAssignModal, 'role_ids', r.id)} /><span>{r.name}</span></label>)}</div></Field>
+          <Field label="Role groups" full hint="Each group contributes all of its combined roles"><div className="check-grid">{assignableGroups.map((g) => <label className="check-item" key={g.id}><input type="checkbox" checked={(assignModal.group_ids || []).includes(g.id)} onChange={() => toggleInList(assignModal, setAssignModal, 'group_ids', g.id)} /><span>{g.name} ({g.roles.map((r) => r.name).join(' + ')})</span></label>)}</div></Field>
         </div>}
       </Modal>
     </>

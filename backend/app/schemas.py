@@ -108,6 +108,7 @@ class UserOut(ORMBase):
     last_login: Optional[datetime] = None
     roles: list[RoleOut] = []
     groups: list[GroupOut] = []
+    effective_roles: list[RoleOut] = []
     permissions: list[str] = []
     is_admin: bool = False
     is_hr: bool = False

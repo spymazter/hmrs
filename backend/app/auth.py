@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.models import Employee, Role, RoleGroup, User
+from app.rbac import assigned_roles, assigned_role_names, can, effective_permissions, is_admin
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
@@ -30,24 +31,6 @@ def create_access_token(user_id: int) -> str:
     return jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
 
 
-def effective_permissions(user: User) -> set[str]:
-    codes: set[str] = set()
-    for role in user.roles:
-        codes.update(role.permissions or [])
-    for group in user.groups:
-        for role in group.roles:
-            codes.update(role.permissions or [])
-    return codes
-
-
-def can(user: User, code: str) -> bool:
-    return code in effective_permissions(user)
-
-
-def is_admin(user: User) -> bool:
-    return can(user, "access.manage") or any(r.name.lower() == "admin" for r in user.roles)
-
-
 def is_hr(user: User) -> bool:
     """HR/admin access to confidential documents.
 
@@ -59,11 +42,7 @@ def is_hr(user: User) -> bool:
     direct_codes: set[str] = set()
     for role in user.roles or []:
         direct_codes.update(role.permissions or [])
-    return (
-        bool(names & {"hr manager", "admin"})
-        or "document.hr" in direct_codes
-        or (getattr(user, "username", "") or "").casefold() == "admin"
-    )
+    return bool(names & {"hr manager", "admin"}) or "document.hr" in direct_codes
 
 
 def _has_broad_employee_access(user: User) -> bool:
@@ -88,15 +67,14 @@ def scoped_employee_ids(db: Session, user: User | None) -> list[int] | None:
     reports. HR/Admin/broad-access users see all employees. Self-service users
     without employee-wide view access see only themselves.
     """
-    if user is None:
+    if user is None or not isinstance(user, User):
+        # Internal callers / test stubs are not RBAC principals.
         return None
     if not user.employee_id:
         if _has_broad_employee_access(user):
             return None
-        if can(user, "employee.view") or can(user, "attendance.view") or can(user, "report.view"):
-            return []
-        # Backwards-compatible for internal callers/tests with no real user.
-        return None
+        # Deny by default: no assigned broad role means no employee visibility.
+        return []
 
     if not can(user, "employee.view"):
         return [user.employee_id]
@@ -181,6 +159,7 @@ def user_to_dict(user: User) -> dict:
         "profile_completed": bool(user.profile_completed),
         "roles": [{"id": r.id, "name": r.name} for r in user.roles],
         "groups": [{"id": g.id, "name": g.name} for g in user.groups],
+        "effective_roles": [{"id": r.id, "name": r.name} for r in assigned_roles(user)],
         "permissions": sorted(effective_permissions(user)),
         "is_admin": is_admin(user),
         "is_hr": is_hr(user),

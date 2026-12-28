@@ -19,7 +19,8 @@ export default function Login() {
     setError('')
     try {
       const loggedIn = await login(form.username, form.password)
-      navigate((loggedIn.roles || []).length === 1 && loggedIn.roles[0].name === 'Employee' ? '/portal' : '/', { replace: true })
+      const roles = loggedIn.effective_roles || loggedIn.roles || []
+      navigate(roles.length === 1 && roles[0].name === 'Employee' ? '/portal' : '/', { replace: true })
     } catch (err) {
       setError(err.response?.data?.detail || 'Unable to sign in')
     } finally {

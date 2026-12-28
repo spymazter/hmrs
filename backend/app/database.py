@@ -605,6 +605,27 @@ def _backfill_letter_documents() -> None:
         db.close()
 
 
+def _sync_rbac_role_rules(target_engine=None) -> None:
+    """Align built-in roles with the central RBAC rules and drop unknown codes."""
+    from app.permissions import ALL_CODES
+    from app.rbac import ROLE_RULES
+
+    target = target_engine or engine
+    valid = set(ALL_CODES)
+    rules = {name.strip().casefold(): list(codes) for name, codes in ROLE_RULES.items()}
+    with target.begin() as connection:
+        rows = connection.execute(text("SELECT id, name, permissions FROM roles")).fetchall()
+        for row in rows:
+            key = (row.name or "").strip().casefold()
+            updated = list(dict.fromkeys(rules.get(key, json.loads(row.permissions or "[]"))))
+            updated = [code for code in updated if code in valid]
+            if updated != json.loads(row.permissions or "[]"):
+                connection.execute(
+                    text("UPDATE roles SET permissions = :permissions WHERE id = :id"),
+                    {"permissions": json.dumps(updated), "id": row.id},
+                )
+
+
 def run_migrations() -> None:
     """Add new columns to an existing database without recreating tables."""
     inspector = inspect(engine)
@@ -647,6 +668,7 @@ def run_migrations() -> None:
     _retire_sick_leave()
     _grant_leave_permissions()
     _normalize_shift_group_designations()
+    _sync_rbac_role_rules()
 
 
 def get_db():

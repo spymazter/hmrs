@@ -12,41 +12,8 @@ from app.models import (
     AppSetting, Department, Designation, Device, Holiday, LeaveQuota,
     LeaveType, PayrollPeriod, PunchLog, Role, RoleGroup, Shift, User,
 )
-from app.permissions import ALL_CODES
+from app.rbac import role_permissions
 from app.services.attendance import recompute_records
-
-
-def _role_permissions(name: str) -> list[str]:
-    if name == "Admin":
-        return list(ALL_CODES)
-    if name == "HR Manager":
-        return [
-            "dashboard.view", "employee.view", "employee.create", "employee.edit",
-            "document.view", "document.manage", "document.hr", "circular.manage",
-            "letter.view", "letter.manage", "letter.approve",
-            "appraisal.self", "appraisal.manage", "appraisal.final",
-            "shift.view", "shift.manage", "attendance.view", "attendance.manage",
-            "device.view", "report.view", "report.export", "leave.view",
-            "leave.manage", "leave.approve", "leave.verify", "leave.quota.manage",
-            "access.view", "self.portal",
-        ]
-    if name == "Payroll Officer":
-        return [
-            "dashboard.view", "employee.view", "attendance.view", "report.view",
-            "report.export", "payroll.view", "payroll.manage", "payslip.view",
-            "payslip.pdf", "self.portal",
-        ]
-    if name == "Manager":
-        return [
-            "dashboard.view", "employee.view", "attendance.view", "report.view",
-            "leave.view", "leave.approve", "leave.manager_approve", "self.portal",
-            "appraisal.self", "appraisal.manage",
-        ]
-    return [
-        "dashboard.view", "self.portal", "attendance.view", "payslip.view",
-        "payslip.pdf", "leave.view", "leave.manage", "document.view",
-        "appraisal.self",
-    ]
 
 
 ROLE_DEFINITIONS = {
@@ -126,7 +93,7 @@ def _seed(db: Session) -> None:
 
     roles = {}
     for name, description in ROLE_DEFINITIONS.items():
-        role = Role(name=name, description=description, permissions=_role_permissions(name), is_system=True)
+        role = Role(name=name, description=description, permissions=role_permissions(name), is_system=True)
         db.add(role)
         roles[name] = role
     db.flush()

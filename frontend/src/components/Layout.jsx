@@ -196,7 +196,7 @@ export default function Layout() {
             <div className="avatar">{(user?.full_name || user?.username || 'U').slice(0, 2).toUpperCase()}</div>
             <div className="user-meta">
               <strong>{user?.full_name || user?.username}</strong>
-              <small>{user?.roles?.map((r) => r.name).join(', ') || 'User'}</small>
+              <small>{(user?.effective_roles || user?.roles || []).map((r) => r.name).join(', ') || 'User'}</small>
             </div>
             <button className="btn btn-outline btn-icon btn-sm" onClick={() => setMenuOpen(!menuOpen)}><ChevronDown size={15} /></button>
             {menuOpen && (

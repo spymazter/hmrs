@@ -5,6 +5,10 @@ from sqlalchemy.orm import Session
 from app.auth import hash_password, require, user_to_dict
 from app.database import get_db
 from app.models import Role, RoleGroup, User
+from app.rbac import (
+    group_grants_admin, grants_admin, is_admin, validate_assignment,
+    validate_group_roles, validate_permissions, validate_role_change,
+)
 from app.permissions import PERMISSIONS
 from app.schemas import (
     GroupCreate, GroupOut, GroupUpdate, RoleCreate, RoleOut, RoleUpdate,
@@ -27,10 +31,13 @@ def list_roles(db: Session = Depends(get_db), _=Depends(require("access.view", "
 
 
 @router.post("/roles", response_model=RoleOut, status_code=201)
-def create_role(payload: RoleCreate, db: Session = Depends(get_db), _=Depends(require("access.manage"))):
+def create_role(payload: RoleCreate, db: Session = Depends(get_db), actor=Depends(require("access.manage"))):
     if db.query(Role).filter(Role.name == payload.name).first():
         raise HTTPException(400, "Role name already exists")
-    role = Role(**payload.model_dump())
+    data = payload.model_dump()
+    data["permissions"] = validate_permissions(data.get("permissions") or [])
+    validate_role_change(actor, None, data["name"], data["permissions"])
+    role = Role(**data)
     db.add(role)
     db.commit()
     db.refresh(role)
@@ -38,11 +45,15 @@ def create_role(payload: RoleCreate, db: Session = Depends(get_db), _=Depends(re
 
 
 @router.put("/roles/{role_id}", response_model=RoleOut)
-def update_role(role_id: int, payload: RoleUpdate, db: Session = Depends(get_db), _=Depends(require("access.manage"))):
+def update_role(role_id: int, payload: RoleUpdate, db: Session = Depends(get_db), actor=Depends(require("access.manage"))):
     role = db.query(Role).get(role_id)
     if not role:
         raise HTTPException(404, "Role not found")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    if "permissions" in data and data["permissions"] is not None:
+        data["permissions"] = validate_permissions(data["permissions"])
+    validate_role_change(actor, role, data.get("name"), data.get("permissions"))
+    for key, value in data.items():
         setattr(role, key, value)
     db.commit()
     db.refresh(role)
@@ -64,12 +75,21 @@ def list_groups(db: Session = Depends(get_db), _=Depends(require("access.view", 
     return db.query(RoleGroup).order_by(RoleGroup.id).all()
 
 
+def _resolve_group_roles(db: Session, role_ids: list[int], actor: User) -> list[Role]:
+    role_ids = list(dict.fromkeys(role_ids or []))
+    roles = db.query(Role).filter(Role.id.in_(role_ids)).all() if role_ids else []
+    if len(roles) != len(role_ids):
+        raise HTTPException(400, "One or more roles in the group do not exist")
+    validate_group_roles(roles, actor)
+    return roles
+
+
 @router.post("/groups", response_model=GroupOut, status_code=201)
-def create_group(payload: GroupCreate, db: Session = Depends(get_db), _=Depends(require("access.manage"))):
+def create_group(payload: GroupCreate, db: Session = Depends(get_db), actor=Depends(require("access.manage"))):
     if db.query(RoleGroup).filter(RoleGroup.name == payload.name).first():
         raise HTTPException(400, "Group name already exists")
     group = RoleGroup(name=payload.name, description=payload.description)
-    group.roles = db.query(Role).filter(Role.id.in_(payload.role_ids)).all()
+    group.roles = _resolve_group_roles(db, payload.role_ids, actor)
     db.add(group)
     db.commit()
     db.refresh(group)
@@ -77,7 +97,7 @@ def create_group(payload: GroupCreate, db: Session = Depends(get_db), _=Depends(
 
 
 @router.put("/groups/{group_id}", response_model=GroupOut)
-def update_group(group_id: int, payload: GroupUpdate, db: Session = Depends(get_db), _=Depends(require("access.manage"))):
+def update_group(group_id: int, payload: GroupUpdate, db: Session = Depends(get_db), actor=Depends(require("access.manage"))):
     group = db.query(RoleGroup).get(group_id)
     if not group:
         raise HTTPException(404, "Group not found")
@@ -86,7 +106,7 @@ def update_group(group_id: int, payload: GroupUpdate, db: Session = Depends(get_
     if payload.description is not None:
         group.description = payload.description
     if payload.role_ids is not None:
-        group.roles = db.query(Role).filter(Role.id.in_(payload.role_ids)).all()
+        group.roles = _resolve_group_roles(db, payload.role_ids, actor)
     db.commit()
     db.refresh(group)
     return group
@@ -112,13 +132,26 @@ def _clean_email(value) -> str | None:
     return (value or "").strip() or None
 
 
+def _resolve_assignments(db: Session, role_ids: list[int], group_ids: list[int], actor: User):
+    """Resolve only existing, explicitly requested roles/groups and enforce RBAC."""
+    role_ids = list(dict.fromkeys(role_ids or []))
+    group_ids = list(dict.fromkeys(group_ids or []))
+    roles = db.query(Role).filter(Role.id.in_(role_ids)).all() if role_ids else []
+    groups = db.query(RoleGroup).filter(RoleGroup.id.in_(group_ids)).all() if group_ids else []
+    if len(roles) != len(role_ids) or len(groups) != len(group_ids):
+        raise HTTPException(400, "One or more assigned roles or groups do not exist")
+    validate_assignment(roles, groups, actor)
+    return roles, groups
+
+
 @router.post("/users", response_model=dict, status_code=201)
-def create_user(payload: UserCreate, db: Session = Depends(get_db), _=Depends(require("access.manage"))):
+def create_user(payload: UserCreate, db: Session = Depends(get_db), actor=Depends(require("access.manage"))):
     if db.query(User).filter(User.username == payload.username).first():
         raise HTTPException(400, "Username already exists")
     email = _clean_email(payload.email)
     if email and db.query(User).filter(User.email == email).first():
         raise HTTPException(400, "Email is already in use by another user")
+    roles, groups = _resolve_assignments(db, payload.role_ids, payload.group_ids, actor)
     user = User(
         username=payload.username, email=email,
         full_name=payload.full_name, is_active=payload.is_active,
@@ -127,8 +160,8 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), _=Depends(re
         must_change_password=bool(payload.employee_id),
         profile_completed=not bool(payload.employee_id),
     )
-    user.roles = db.query(Role).filter(Role.id.in_(payload.role_ids)).all()
-    user.groups = db.query(RoleGroup).filter(RoleGroup.id.in_(payload.group_ids)).all()
+    user.roles = roles
+    user.groups = groups
     db.add(user)
     try:
         db.commit()
@@ -143,10 +176,12 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), _=Depends(re
 
 
 @router.put("/users/{user_id}", response_model=dict)
-def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db), _=Depends(require("access.manage"))):
+def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db), actor=Depends(require("access.manage"))):
     user = db.query(User).get(user_id)
     if not user:
         raise HTTPException(404, "User not found")
+    if actor.id == user.id and payload.is_active is False:
+        raise HTTPException(400, "You cannot disable your own account")
     data = payload.model_dump(exclude_unset=True)
     password = data.pop("password", None)
     if "email" in data:
@@ -181,21 +216,28 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
 
 
 @router.post("/users/{user_id}/assign", response_model=dict)
-def assign_roles(user_id: int, payload: UserAssign, db: Session = Depends(get_db), _=Depends(require("access.manage"))):
+def assign_roles(user_id: int, payload: UserAssign, db: Session = Depends(get_db), actor=Depends(require("access.manage"))):
     user = db.query(User).get(user_id)
     if not user:
         raise HTTPException(404, "User not found")
-    user.roles = db.query(Role).filter(Role.id.in_(payload.role_ids)).all()
-    user.groups = db.query(RoleGroup).filter(RoleGroup.id.in_(payload.group_ids)).all()
+    roles, groups = _resolve_assignments(db, payload.role_ids, payload.group_ids, actor)
+    if actor.id == user.id and not (
+        any(grants_admin(r) for r in roles) or any(group_grants_admin(g) for g in groups)
+    ):
+        raise HTTPException(400, "You cannot remove your own Admin access")
+    user.roles = roles
+    user.groups = groups
     db.commit()
     db.refresh(user)
     return user_to_dict(user)
 
 
 @router.delete("/users/{user_id}", status_code=204)
-def delete_user(user_id: int, db: Session = Depends(get_db), _=Depends(require("access.manage"))):
+def delete_user(user_id: int, db: Session = Depends(get_db), actor=Depends(require("access.manage"))):
     user = db.query(User).get(user_id)
     if not user:
         raise HTTPException(404, "User not found")
+    if actor.id == user.id:
+        raise HTTPException(400, "You cannot delete your own account")
     db.delete(user)
     db.commit()

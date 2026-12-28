@@ -31,10 +31,18 @@ export function AuthProvider({ children }) {
     setUser(null)
   }
 
+  const refreshUser = async () => {
+    try {
+      const res = await api.get('/auth/me')
+      setUser(res.data)
+      return res.data
+    } catch { return null }
+  }
+
   const has = (...codes) => Boolean(user && codes.some((code) => user.permissions.includes(code)))
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, has, setUser }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, has, refreshUser, setUser }}>
       {children}
     </AuthContext.Provider>
   )

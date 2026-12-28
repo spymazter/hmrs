@@ -6,12 +6,16 @@ from fastapi import HTTPException
 
 from app.auth import hash_password
 from app.models import AuditLog, Role, User
+from app.permissions import ALL_CODES
 from app.routers import system
 from conftest import sample_db
 
 
 def _user(db, username, permission):
-    role = Role(name=f"Role-{username}", permissions=[permission])
+    if permission == "access.manage":
+        role = Role(name="Admin", permissions=list(ALL_CODES), is_system=True)
+    else:
+        role = Role(name=f"Role-{username}", permissions=[permission])
     db.add(role)
     db.flush()
     user = User(username=username, password_hash=hash_password("pass"), full_name=username)
