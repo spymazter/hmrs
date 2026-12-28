@@ -4,14 +4,6 @@ import { BarChart3, Fingerprint, ShieldCheck, Wallet } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { Notice } from '../components/ui'
 
-const DEMO = [
-  { label: 'Admin', username: 'admin', password: 'admin123' },
-  { label: 'HR', username: 'hr', password: 'hr123' },
-  { label: 'Payroll', username: 'payroll', password: 'payroll123' },
-  { label: 'Manager', username: 'manager', password: 'manager123' },
-  { label: 'Employee', username: 'employee', password: 'emp123' },
-]
-
 export default function Login() {
   const { user, login } = useAuth()
   const navigate = useNavigate()
@@ -69,14 +61,6 @@ export default function Login() {
               {busy ? 'Signing in…' : 'Sign in'}
             </button>
           </form>
-          <div className="demo-box">
-            <h4>Quick access · demo accounts</h4>
-            <div className="demo-row">
-              {DEMO.map((d) => (
-                <button key={d.username} onClick={() => setForm({ username: d.username, password: d.password })}>{d.label}</button>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
     </div>

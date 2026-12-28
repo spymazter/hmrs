@@ -53,19 +53,15 @@ Open **http://localhost:7090**. The `hrms_hrms-data` volume preserves the databa
 
 Source code: **https://github.com/spymazter/hmrs**. The local `docker compose up -d --build` workflow still builds natively for the host architecture.
 
-## Default logins
+## Default login
 
 | Login | Password | Access |
 |---|---|---|
 | `admin` | `admin123` | Everything (Admin role + Full Access group) |
-| `hr` | `hr123` | Employees, shifts, attendance, reports, leave approvals |
-| `payroll` | `payroll123` | Salary structures, payroll processing, salary slips |
-| `manager` | `manager123` | Team attendance, reports, leave approvals |
-| `employee` | `emp123` | Employee self-service portal (Aarav Sharma) |
 
-Change these passwords after first login using the profile menu → **Change password**.
+Change the password after first login using the profile menu → **Change password**.
 
-The `manager` login is data-scoped to its own employee record and direct reports in **Team attendance**, **Reports** (including **Advanced reports**) and **leave approvals**. Employee master, dashboard, payroll and HR documents keep their existing permission rules.
+Create accounts for real employees and staff under **Roles & access → Users**, linking each user to their employee record and assigning the **Employee** role for self-service portal access.
 
 ## Connecting the biometric device
 

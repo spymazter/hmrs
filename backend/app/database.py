@@ -383,40 +383,6 @@ def _grant_leave_permissions() -> None:
                 )
 
 
-def _link_demo_manager() -> None:
-    key = "leave_demo_manager_links_v1"
-    if _has_marker(key):
-        return
-    with engine.begin() as connection:
-        manager = connection.execute(
-            text("SELECT id FROM employees WHERE lower(trim(employee_code)) = 'emp008'")
-        ).first()
-        if manager:
-            for code in ("emp001", "emp002", "emp003", "emp004"):
-                connection.execute(text(
-                    "UPDATE employees SET manager_id = :manager_id "
-                    "WHERE lower(trim(employee_code)) = :code AND manager_id IS NULL"
-                ), {"manager_id": manager.id, "code": code})
-    _set_marker(key, date.today().isoformat())
-
-
-def _link_demo_manager_user() -> None:
-    """Link the demo manager account to EMP008 so it can approve its reports."""
-    key = "leave_demo_manager_user_v1"
-    if _has_marker(key):
-        return
-    with engine.begin() as connection:
-        manager = connection.execute(
-            text("SELECT id FROM employees WHERE lower(trim(employee_code)) = 'emp008'")
-        ).first()
-        if manager:
-            connection.execute(text(
-                "UPDATE users SET employee_id = :manager_id "
-                "WHERE lower(trim(username)) = 'manager' AND employee_id IS NULL"
-            ), {"manager_id": manager.id})
-    _set_marker(key, date.today().isoformat())
-
-
 def _normalize_shift_group_designations() -> None:
     """Keep designation mappings readable even on databases created by old code."""
     with engine.begin() as connection:
@@ -680,8 +646,6 @@ def run_migrations() -> None:
     _seed_leave_defaults()
     _retire_sick_leave()
     _grant_leave_permissions()
-    _link_demo_manager()
-    _link_demo_manager_user()
     _normalize_shift_group_designations()
 
 

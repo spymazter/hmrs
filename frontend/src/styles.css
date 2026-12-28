@@ -322,11 +322,6 @@ td .sub { display: block; font-size: 10.5px; color: var(--slate-400); margin-top
 .login-card > p { color: var(--slate-500); margin: 0 0 26px; font-size: 13px; }
 .login-card .field { margin-bottom: 16px; }
 .login-card input { padding: 11px 13px; }
-.demo-box { margin-top: 22px; border-top: 1px dashed var(--slate-300); padding-top: 17px; }
-.demo-box h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--slate-400); margin: 0 0 10px; }
-.demo-row { display: flex; gap: 7px; flex-wrap: wrap; }
-.demo-row button { border: 1px solid var(--slate-200); background: var(--slate-50); border-radius: 7px; padding: 6px 10px; font-size: 11px; cursor: pointer; color: var(--slate-600); font-weight: 600; }
-.demo-row button:hover { border-color: var(--indigo); color: var(--indigo); }
 
 /* ---------- Advanced reports (Attendance tab) ---------- */
 .advanced-reports .field-inline label { min-width: 92px; }

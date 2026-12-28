@@ -1,4 +1,4 @@
-"""Idempotent database seeding: defaults, demo data and user accounts."""
+"""Idempotent database seeding: defaults and the initial administrator account."""
 
 from datetime import date, time
 
@@ -9,9 +9,8 @@ from app.auth import hash_password
 from app.config import settings
 from app.database import Base, engine, run_migrations
 from app.models import (
-    AppSetting, Department, Designation, Device, Employee, Holiday, LeaveQuota,
-    LeaveType, PayrollPeriod, PunchLog, Role, RoleGroup, SalaryStructure, Shift,
-    User,
+    AppSetting, Department, Designation, Device, Holiday, LeaveQuota,
+    LeaveType, PayrollPeriod, PunchLog, Role, RoleGroup, Shift, User,
 )
 from app.permissions import ALL_CODES
 from app.services.attendance import recompute_records
@@ -87,28 +86,8 @@ SHIFTS = [
     ("Evening Shift", time(14, 0), time(23, 0), 10, 8.0, [5, 6], "#f59e0b"),
 ]
 
-EMPLOYEE_SEED = [
-    ("EMP001", "Aarav", "Sharma", "1", "Engineering", "Software Engineer", "General Shift", 65000, 26000, 18000),
-    ("EMP002", "Diya", "Patel", "2", "Engineering", "Senior Engineer", "General Shift", 85000, 34000, 24000),
-    ("EMP003", "Rohan", "Gupta", "3", "Engineering", "Software Engineer", "Morning Shift", 60000, 24000, 15000),
-    ("EMP004", "Priya", "Singh", "4", "Human Resources", "HR Executive", "General Shift", 48000, 19200, 12000),
-    ("EMP005", "Ankit", "Jain", "5", "Finance", "Accountant", "General Shift", 52000, 20800, 13000),
-    ("EMP006", "Neha", "Verma", "6", "Sales", "Sales Executive", "General Shift", 45000, 18000, 10000),
-    ("EMP007", "Karan", "Malhotra", "7", "Sales", "Sales Executive", "Evening Shift", 45000, 18000, 10000),
-    ("EMP008", "Sneha", "Iyer", "8", "Operations", "Operations Manager", "General Shift", 75000, 30000, 20000),
-    ("EMP009", "Vikram", "Rao", "9", "Operations", "Operations Manager", "Morning Shift", 72000, 28800, 18000),
-    ("EMP010", "Meera", "Nair", "10", "Human Resources", "HR Executive", "General Shift", 46000, 18400, 11000),
-    ("EMP011", "Arjun", "Kumar", "11", "Engineering", "Software Engineer", "General Shift", 62000, 24800, 16000),
-    ("EMP012", "Isha", "Bansal", "12", "Finance", "Accountant", "General Shift", 50000, 20000, 12500),
-]
-
-USERS_SEED = [
-    ("admin", "admin123", "System Administrator", "Admin", ["Full Access"], None),
-    ("hr", "hr123", "Priya Sharma", "HR Manager", [], None),
-    ("payroll", "payroll123", "Anil Mehta", "Payroll Officer", [], None),
-    ("manager", "manager123", "Sneha Iyer", "Manager", [], "EMP008"),
-    ("employee", "emp123", "Aarav Sharma", "Employee", [], "EMP001"),
-]
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "admin123"
 
 
 def seed_database() -> None:
@@ -185,50 +164,18 @@ def _seed(db: Session) -> None:
         shifts[name] = shift
     db.flush()
 
-    employees = {}
-    for code, first, last, device_id, dept, desig, shift, basic, hra, spl in EMPLOYEE_SEED:
-        emp = Employee(
-            employee_code=code, first_name=first, last_name=last,
-            email=f"{first.lower()}.{last.lower()}@company.com",
-            phone=f"98765{device_id.zfill(5)}",
-            gender="Female" if first in ("Diya", "Priya", "Neha", "Sneha", "Meera", "Isha") else "Male",
-            date_of_joining=date(date.today().year - 2, 1, 15),
-            status="active", device_user_id=device_id,
-            department_id=departments[dept].id,
-            designation_id=designations[desig].id,
-            shift_id=shifts[shift].id,
-        )
-        db.add(emp)
-        db.flush()
-        employees[code] = emp
-        db.add(SalaryStructure(
-            employee_id=emp.id, effective_from=date(date.today().year - 1, 1, 1),
-            basic=basic, hra=hra, special_allowance=spl, conveyance=1600,
-            other_earnings=[{"name": "Performance Allowance", "amount": 2500}],
-            provident_fund=round(basic * 0.12, 2),
-            esi=round((basic + hra + spl) * 0.0075, 2) if (basic + hra + spl) < 21000 else 0,
-            professional_tax=200, income_tax=0,
-            other_deductions=[{"name": "Labour Welfare Fund", "amount": 50}],
-        ))
-
-    # Demo manager (Sneha Iyer, EMP008) has direct reports so the manager
-    # approval stage can be exercised immediately.
-    for code in ("EMP001", "EMP002", "EMP003", "EMP004"):
-        employees[code].manager_id = employees["EMP008"].id
-
-    for username, password, full_name, role_name, group_names, emp_code in USERS_SEED:
-        user = User(
-            username=username,
-            email=f"{username}@company.com",
-            full_name=full_name,
-            password_hash=hash_password(password),
-            employee_id=employees[emp_code].id if emp_code else None,
-            is_active=True,
-            profile_completed=True,
-        )
-        user.roles = [roles[role_name]]
-        user.groups = [groups[g] for g in group_names]
-        db.add(user)
+    admin = User(
+        username=ADMIN_USERNAME,
+        email=f"{ADMIN_USERNAME}@company.com",
+        full_name="System Administrator",
+        password_hash=hash_password(ADMIN_PASSWORD),
+        employee_id=None,
+        is_active=True,
+        profile_completed=True,
+    )
+    admin.roles = [roles["Admin"]]
+    admin.groups = [groups["Full Access"]]
+    db.add(admin)
 
     leave_types = {}
     for name, code, quota, paid in (
