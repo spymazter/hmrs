@@ -283,9 +283,9 @@ def test_advance_endpoints_create_list_update_and_protect_history():
         assert row.outstanding_amount == 2000
         assert row.title == "Festival advance"
 
-        with pytest.raises(HTTPException) as exc:
-            payroll_router.delete_advance(created.id, db, None)
-        assert exc.value.status_code == 400
+        assert payroll_router.delete_advance(created.id, db, None) is None
+        assert db.get(SalaryAdvance, created.id) is None
+        assert db.query(AdvanceRepayment).filter_by(advance_id=created.id).count() == 0
 
         second = payroll_router.create_advance(
             SalaryAdvanceCreate(employee_id=employee.id, principal_amount=1000), db, None,

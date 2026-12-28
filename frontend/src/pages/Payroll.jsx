@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Calculator, CheckCircle2, Download, FileSpreadsheet, Plus, RefreshCw, Upload, Wallet } from 'lucide-react'
+import { Calculator, CheckCircle2, Download, FileSpreadsheet, Plus, RefreshCw, Trash2, Upload, Wallet } from 'lucide-react'
 import api, { errorMessage } from '../api'
 import { useAuth } from '../context/AuthContext'
 import { Badge, Card, DataTable, Field, Modal, Notice, PageHead, SearchableSelect, Stat } from '../components/ui'
@@ -204,6 +204,20 @@ export default function Payroll() {
     } catch (err) { setAdvanceError(errorMessage(err)) }
   }
 
+  const removeAdvance = async (row) => {
+    const recovered = Number(row.repaid_amount) || 0
+    const message = `Delete "${row.title}" for ${row.employee_name}?` +
+      (recovered > 0
+        ? ` This also removes ${money(recovered)} of recovery records; existing salary slips stay unchanged unless you recompute the period.`
+        : '')
+    if (!window.confirm(message)) return
+    try {
+      await api.delete(`/payroll/advances/${row.id}`)
+      setNotice('Salary advance deleted')
+      load()
+    } catch (err) { setError(errorMessage(err)) }
+  }
+
   const downloadSalaryFile = async (url, filename) => {
     try {
       const res = await api.get(url, { responseType: 'blob' })
@@ -393,6 +407,7 @@ export default function Payroll() {
               } },
               { label: 'Actions', className: 'text-right', render: (r) => <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
                 <button className="btn btn-outline btn-sm" onClick={() => openAdvance(r)}>Edit</button>
+                <button className="btn btn-danger btn-sm" onClick={() => removeAdvance(r)} title="Delete"><Trash2 size={14} /> Delete</button>
               </div> },
             ]} />
           </Card>

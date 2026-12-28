@@ -682,16 +682,9 @@ def delete_advance(
     db: Session = Depends(get_db),
     _=Depends(require("payroll.manage")),
 ):
-    advance = db.query(SalaryAdvance).options(
-        selectinload(SalaryAdvance.repayments),
-    ).filter(SalaryAdvance.id == advance_id).first()
+    advance = db.query(SalaryAdvance).filter(SalaryAdvance.id == advance_id).first()
     if not advance:
         raise HTTPException(404, "Salary advance not found")
-    if advance.repayments:
-        raise HTTPException(
-            400,
-            "This advance already has payroll recoveries. Mark it inactive instead of deleting.",
-        )
     db.delete(advance)
     db.commit()
 
