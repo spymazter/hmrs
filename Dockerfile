@@ -21,7 +21,7 @@ WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        gcc libffi-dev libssl-dev tzdata nginx supervisor \
+        gcc libffi-dev libssl-dev tzdata nginx supervisor certbot \
     && rm -f /etc/nginx/sites-enabled/default \
     && rm -rf /var/lib/apt/lists/*
 
@@ -40,6 +40,6 @@ COPY supervisord.conf /etc/supervisor/conf.d/hrms.conf
 
 RUN mkdir -p /app/data/pdfs /app/data/documents /var/log/supervisor
 
-EXPOSE 80
+EXPOSE 80 443
 
 CMD ["supervisord", "-c", "/etc/supervisor/conf.d/hrms.conf"]

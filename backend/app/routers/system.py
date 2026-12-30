@@ -18,10 +18,11 @@ from app.auth import require, require_admin
 from app.config import settings
 from app.database import engine, get_db
 from app.models import AttendanceRecord, AuditLog, PunchLog, User
-from app.schemas import SoftwareUpdateApplyRequest
+from app.schemas import SoftwareUpdateApplyRequest, TlsCertificateRequest
 from app.services import scheduler as scheduler_service
 from app.services.docker_api import DockerAPIError
 from app.services.software_update import apply_update, software_status
+from app.services.tls import renew_certificate, request_certificate, tls_status
 
 router = APIRouter(prefix="/api/system", tags=["System"])
 
@@ -305,6 +306,41 @@ def software_apply(
         raise HTTPException(502, str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/tls")
+def https_status(_=Depends(require_admin)):
+    return tls_status()
+
+
+@router.post("/tls/request")
+def https_request(
+    payload: TlsCertificateRequest,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    try:
+        return request_certificate(
+            db, admin, payload.domain, payload.email, payload.staging,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(504, "Let's Encrypt request timed out") from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(400, f"Certificate request failed: {exc}") from exc
+
+
+@router.post("/tls/renew")
+def https_renew(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    try:
+        return renew_certificate(db, admin)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(504, "Let's Encrypt renewal timed out") from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(400, f"Certificate renewal failed: {exc}") from exc
 
 
 @router.get("/backups")

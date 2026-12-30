@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Database, Download, HardDrive, RefreshCw, RotateCcw, Server, Trash2, Upload, Cpu } from 'lucide-react'
+import { Database, Download, HardDrive, Lock, RefreshCw, RotateCcw, Server, Trash2, Upload, Cpu } from 'lucide-react'
 import api, { errorMessage } from '../api'
-import { Badge, Card, DataTable, Modal, Notice, PageHead, Stat } from '../components/ui'
+import { Badge, Card, DataTable, Field, Modal, Notice, PageHead, Stat } from '../components/ui'
 
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 const gb = (bytes) => `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
@@ -17,6 +17,9 @@ export default function SystemAdmin() {
   const [backups, setBackups] = useState([])
   const [software, setSoftware] = useState(null)
   const [softwareLoading, setSoftwareLoading] = useState(true)
+  const [tls, setTls] = useState(null)
+  const [tlsLoading, setTlsLoading] = useState(true)
+  const [tlsForm, setTlsForm] = useState({ domain: '', email: '', staging: false })
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -53,11 +56,47 @@ export default function SystemAdmin() {
     }
   }, [])
 
+  const loadTls = useCallback(async () => {
+    setTlsLoading(true)
+    try {
+      const r = await api.get('/system/tls')
+      setTls(r.data)
+      setTlsForm((f) => ({
+        domain: f.domain || r.data.domain || '',
+        email: f.email || r.data.email || '',
+        staging: f.domain ? f.staging : Boolean(r.data.staging),
+      }))
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setTlsLoading(false)
+    }
+  }, [])
+
+  const requestTls = async () => {
+    setBusy('tls-request'); setError(''); setNotice('')
+    try {
+      const r = await api.post('/system/tls/request', tlsForm)
+      setTls(r.data)
+      setNotice(`HTTPS certificate installed for ${r.data.domain}${r.data.staging ? ' (staging)' : ''}. Open ${r.data.https_url}`)
+    } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
+  }
+
+  const renewTls = async () => {
+    setBusy('tls-renew'); setError(''); setNotice('')
+    try {
+      const r = await api.post('/system/tls/renew')
+      setTls(r.data)
+      setNotice('Certificate renewal check completed')
+    } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
+  }
+
   useEffect(() => {
     load()
     loadSoftware()
+    loadTls()
     return () => { if (pollRef.current) clearTimeout(pollRef.current) }
-  }, [load, loadSoftware])
+  }, [load, loadSoftware, loadTls])
 
   const takeBackup = async () => {
     setBusy('backup'); setError(''); setNotice('')
@@ -292,6 +331,45 @@ export default function SystemAdmin() {
             <button className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => removeBackup(r)}><Trash2 size={13} /> Delete</button>
           </div> },
         ]} />
+      </Card>
+
+      <Card title="HTTPS certificate (Let's Encrypt)" subtitle="Request and renew a Let's Encrypt certificate and serve the app on port 443"
+        style={{ marginTop: 16 }}>
+        {!tls && tlsLoading && <div className="sub">Loading HTTPS status…</div>}
+        {tls && <>
+          <div className="kv-grid" style={{ marginBottom: 14 }}>
+            <div><span>HTTPS</span><strong>{tls.enabled ? 'Enabled' : 'Not enabled'}</strong></div>
+            <div><span>Domain</span><strong>{tls.domain || '—'}</strong></div>
+            <div><span>Certificate</span><strong>{tls.certificate?.present ? 'Installed' : 'Not installed'}</strong></div>
+            <div><span>Expires</span><strong>{tls.certificate?.not_after || '—'}{tls.certificate?.days_remaining != null ? ` (${tls.certificate.days_remaining} days)` : ''}</strong></div>
+            <div><span>Issuer</span><strong>{tls.certificate?.issuer || '—'}</strong></div>
+            <div><span>Ports</span><strong>HTTP {tls.http_port} · HTTPS {tls.https_port}</strong></div>
+          </div>
+          {tls.enabled && tls.https_url && <Notice type="success">HTTPS is active: <a href={tls.https_url} target="_blank" rel="noreferrer">{tls.https_url}</a></Notice>}
+          {!tls.certbot_available && <Notice type="error">certbot is not installed in this image; HTTPS requests are unavailable.</Notice>}
+          <Notice type="info">
+            Let's Encrypt uses an HTTP-01 challenge: enter a public DNS name pointing to this server and make sure
+            inbound ports 80 and 443 reach the container. Private IPs (192.168.x.x) cannot be issued certificates.
+          </Notice>
+          <div className="form-grid" style={{ marginTop: 12 }}>
+            <Field label="Domain name"><input value={tlsForm.domain} placeholder="hrms.example.com" onChange={(e) => setTlsForm({ ...tlsForm, domain: e.target.value })} /></Field>
+            <Field label="Email for expiry notices"><input type="email" value={tlsForm.email} placeholder="admin@example.com" onChange={(e) => setTlsForm({ ...tlsForm, email: e.target.value })} /></Field>
+            <label className="field-inline" style={{ gridColumn: '1 / -1', cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!tlsForm.staging} onChange={(e) => setTlsForm({ ...tlsForm, staging: e.target.checked })} />
+              Use Let's Encrypt staging environment (testing only; browsers will warn)
+            </label>
+            <div className="row-actions" style={{ gridColumn: '1 / -1' }}>
+              <button className="btn btn-primary btn-sm" onClick={requestTls} disabled={!!busy || !tls.certbot_available || !tlsForm.domain || !tlsForm.email}>
+                <Lock size={14} /> {busy === 'tls-request' ? 'Requesting…' : tls.enabled ? 'Re-issue / update certificate' : 'Request certificate'}
+              </button>
+              {tls.certificate?.present && (
+                <button className="btn btn-outline btn-sm" onClick={renewTls} disabled={!!busy}>
+                  <RefreshCw size={14} /> {busy === 'tls-renew' ? 'Renewing…' : 'Renew certificate'}
+                </button>
+              )}
+            </div>
+          </div>
+        </>}
       </Card>
 
       <Card title="Running services" subtitle="Processes managed by supervisor" style={{ marginTop: 16 }}>

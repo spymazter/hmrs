@@ -798,6 +798,12 @@ class SoftwareUpdateApplyRequest(BaseModel):
     version: str
 
 
+class TlsCertificateRequest(BaseModel):
+    domain: str
+    email: str
+    staging: bool = False
+
+
 class PayslipDownloadRequest(BaseModel):
     # Empty means "all periods available to this user".
     period_ids: list[int] = []
