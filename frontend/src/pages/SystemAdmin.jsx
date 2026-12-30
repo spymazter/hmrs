@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Database, Download, HardDrive, Lock, RefreshCw, RotateCcw, Server, Trash2, Upload, Cpu } from 'lucide-react'
 import api, { errorMessage } from '../api'
-import { Badge, Card, DataTable, Field, Modal, Notice, PageHead, Stat } from '../components/ui'
+import { Badge, Card, DataTable, Field, Modal, Notice, PageHead, SearchableSelect, Stat } from '../components/ui'
 
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 const gb = (bytes) => `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`
@@ -19,7 +19,7 @@ export default function SystemAdmin() {
   const [softwareLoading, setSoftwareLoading] = useState(true)
   const [tls, setTls] = useState(null)
   const [tlsLoading, setTlsLoading] = useState(true)
-  const [tlsForm, setTlsForm] = useState({ domain: '', email: '', staging: false })
+  const [tlsForm, setTlsForm] = useState({ domain: '', email: '', staging: false, challenge: 'dns' })
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -65,6 +65,7 @@ export default function SystemAdmin() {
         domain: f.domain || r.data.domain || '',
         email: f.email || r.data.email || '',
         staging: f.domain ? f.staging : Boolean(r.data.staging),
+        challenge: f.challenge || 'dns',
       }))
     } catch (err) {
       setError(errorMessage(err))
@@ -78,7 +79,11 @@ export default function SystemAdmin() {
     try {
       const r = await api.post('/system/tls/request', tlsForm)
       setTls(r.data)
-      setNotice(`HTTPS certificate installed for ${r.data.domain}${r.data.staging ? ' (staging)' : ''}. Open ${r.data.https_url}`)
+      if (tlsForm.challenge === 'dns') {
+        setNotice('DNS-01 request started. Waiting for the Let’s Encrypt TXT challenge…')
+      } else {
+        setNotice(`HTTPS certificate installed for ${r.data.domain}${r.data.staging ? ' (staging)' : ''}. Open ${r.data.https_url}`)
+      }
     } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
   }
 
@@ -87,9 +92,35 @@ export default function SystemAdmin() {
     try {
       const r = await api.post('/system/tls/renew')
       setTls(r.data)
-      setNotice('Certificate renewal check completed')
+      if (r.data?.pending) setNotice('DNS-01 renewal started — add the new TXT record shown below.')
+      else setNotice('Certificate renewal completed')
     } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
   }
+
+  const continueDns = async () => {
+    setBusy('tls-dns-continue'); setError(''); setNotice('')
+    try {
+      const r = await api.post('/system/tls/dns/continue')
+      setTls(r.data)
+      setNotice('DNS TXT record submitted — waiting for Let’s Encrypt validation…')
+    } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
+  }
+
+  const cancelDns = async () => {
+    setBusy('tls-dns-cancel'); setError(''); setNotice('')
+    try {
+      const r = await api.post('/system/tls/dns/cancel')
+      setTls(r.data)
+      setNotice('DNS validation cancelled')
+    } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
+  }
+
+  useEffect(() => {
+    const status = tls?.pending?.status
+    if (!status || !['starting', 'waiting_dns', 'verifying'].includes(status)) return undefined
+    const timer = setInterval(() => { loadTls() }, 2500)
+    return () => clearInterval(timer)
+  }, [tls?.pending?.status, loadTls])
 
   useEffect(() => {
     load()
@@ -236,6 +267,9 @@ export default function SystemAdmin() {
   const disk = stats?.disk
   const services = stats?.services || []
   const runningCount = services.filter((s) => s.status === 'RUNNING').length
+  const tlsPendingActive = Boolean(
+    tls?.pending && ['starting', 'waiting_dns', 'verifying'].includes(tls.pending.status),
+  )
 
   return (
     <>
@@ -348,22 +382,77 @@ export default function SystemAdmin() {
           {tls.enabled && tls.https_url && <Notice type="success">HTTPS is active: <a href={tls.https_url} target="_blank" rel="noreferrer">{tls.https_url}</a></Notice>}
           {!tls.certbot_available && <Notice type="error">certbot is not installed in this image; HTTPS requests are unavailable.</Notice>}
           <Notice type="info">
-            Let's Encrypt uses an HTTP-01 challenge: enter a public DNS name pointing to this server and make sure
-            inbound ports 80 and 443 reach the container. Private IPs (192.168.x.x) cannot be issued certificates.
+            Let's Encrypt can validate by <strong>HTTP-01</strong> (requires public port 80) or
+            <strong> DNS-01</strong> (you add a TXT record at your DNS provider; works even when port 80 is blocked).
+            Private IPs (192.168.x.x) cannot be issued certificates.
           </Notice>
+          {tls.pending && (
+            <div style={{ marginBottom: 12 }}>
+              {tls.pending.status === 'starting' && (
+                <Notice type="info">{tls.pending.message || 'Starting DNS-01 challenge…'}</Notice>
+              )}
+              {tls.pending.status === 'waiting_dns' && (
+                <>
+                  <Notice type="info">
+                    Add this TXT record at your DNS provider for <strong>{tls.pending.domain}</strong>,
+                    wait for DNS propagation, then click <strong>Verify DNS &amp; Continue</strong>.
+                  </Notice>
+                  {tls.pending.record_name && tls.pending.record_value ? (
+                    <div className="kv-grid" style={{ marginBottom: 10 }}>
+                      <div><span>Record type</span><strong>TXT</strong></div>
+                      <div><span>Record name / host</span><strong style={{ wordBreak: 'break-all' }}>{tls.pending.record_name}</strong></div>
+                      <div><span>Record value</span><strong style={{ wordBreak: 'break-all' }}>{tls.pending.record_value}</strong></div>
+                    </div>
+                  ) : <div className="sub">Generating DNS challenge…</div>}
+                  <div className="row-actions">
+                    <button className="btn btn-primary btn-sm" onClick={continueDns} disabled={!!busy || !tls.pending.record_value}>
+                      <RefreshCw size={14} /> Verify DNS &amp; Continue
+                    </button>
+                    <button className="btn btn-outline btn-sm" onClick={cancelDns} disabled={!!busy}>Cancel</button>
+                  </div>
+                </>
+              )}
+              {tls.pending.status === 'verifying' && <>
+                <Notice type="info">{tls.pending.message || 'Waiting for Let’s Encrypt validation…'}</Notice>
+                <div className="row-actions">
+                  <button className="btn btn-outline btn-sm" onClick={cancelDns} disabled={!!busy}>Cancel</button>
+                </div>
+              </>}
+              {tls.pending.status === 'success' && (
+                <Notice type="success">{tls.pending.message || 'Certificate issued.'}</Notice>
+              )}
+              {tls.pending.status === 'error' && (
+                <Notice type="error"><span style={{ whiteSpace: 'pre-wrap' }}>{tls.pending.message || 'Certificate request failed.'}</span></Notice>
+              )}
+              {tls.pending.status === 'cancelled' && (
+                <Notice type="info">{tls.pending.message || 'DNS validation cancelled.'}</Notice>
+              )}
+            </div>
+          )}
           <div className="form-grid" style={{ marginTop: 12 }}>
-            <Field label="Domain name"><input value={tlsForm.domain} placeholder="hrms.example.com" onChange={(e) => setTlsForm({ ...tlsForm, domain: e.target.value })} /></Field>
+            <Field label="Validation method" full hint="Use DNS-01 when inbound port 80 is blocked">
+              <SearchableSelect
+                value={tlsForm.challenge}
+                onChange={(v) => setTlsForm({ ...tlsForm, challenge: v })}
+                options={[
+                  { value: 'dns', label: 'DNS-01 — manual TXT record (works without port 80)' },
+                  { value: 'http', label: 'HTTP-01 — requires public port 80' },
+                ]}
+                clearable={false}
+              />
+            </Field>
+            <Field label="Domain name"><input value={tlsForm.domain} placeholder="app.example.com" onChange={(e) => setTlsForm({ ...tlsForm, domain: e.target.value })} /></Field>
             <Field label="Email for expiry notices"><input type="email" value={tlsForm.email} placeholder="admin@example.com" onChange={(e) => setTlsForm({ ...tlsForm, email: e.target.value })} /></Field>
             <label className="field-inline" style={{ gridColumn: '1 / -1', cursor: 'pointer' }}>
               <input type="checkbox" checked={!!tlsForm.staging} onChange={(e) => setTlsForm({ ...tlsForm, staging: e.target.checked })} />
               Use Let's Encrypt staging environment (testing only; browsers will warn)
             </label>
             <div className="row-actions" style={{ gridColumn: '1 / -1' }}>
-              <button className="btn btn-primary btn-sm" onClick={requestTls} disabled={!!busy || !tls.certbot_available || !tlsForm.domain || !tlsForm.email}>
+              <button className="btn btn-primary btn-sm" onClick={requestTls} disabled={!!busy || tlsPendingActive || !tls.certbot_available || !tlsForm.domain || !tlsForm.email}>
                 <Lock size={14} /> {busy === 'tls-request' ? 'Requesting…' : tls.enabled ? 'Re-issue / update certificate' : 'Request certificate'}
               </button>
-              {tls.certificate?.present && (
-                <button className="btn btn-outline btn-sm" onClick={renewTls} disabled={!!busy}>
+              {tls.certificate?.present && !/^\d+\.\d+\.\d+\.\d+$/.test(tls.domain || '') && (
+                <button className="btn btn-outline btn-sm" onClick={renewTls} disabled={!!busy || tlsPendingActive}>
                   <RefreshCw size={14} /> {busy === 'tls-renew' ? 'Renewing…' : 'Renew certificate'}
                 </button>
               )}

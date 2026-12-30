@@ -8,11 +8,15 @@ import re
 import shutil
 import ssl
 import subprocess
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
 from app.config import settings
 from app.models import AuditLog
+
+_dns_thread: threading.Thread | None = None
 
 DOMAIN_RE = re.compile(
     r"^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[A-Za-z]{2,63}$"
@@ -64,7 +68,10 @@ def cert_exists(domain: str) -> bool:
 
 
 def load_state() -> dict:
-    defaults = {"domain": "", "email": "", "staging": False, "enabled": False, "updated_at": None}
+    defaults = {
+        "domain": "", "email": "", "staging": False, "enabled": False,
+        "updated_at": None, "method": "http",
+    }
     try:
         data = json.loads(state_file().read_text())
         if isinstance(data, dict):
@@ -74,6 +81,7 @@ def load_state() -> dict:
                 "staging": bool(data.get("staging", False)),
                 "enabled": bool(data.get("enabled", False)),
                 "updated_at": data.get("updated_at"),
+                "method": str(data.get("method") or "http"),
             })
     except (OSError, ValueError):
         pass
@@ -86,6 +94,88 @@ def save_state(state: dict) -> None:
     temp = state_file().with_suffix(".tmp")
     temp.write_text(json.dumps(state, indent=2))
     os.replace(temp, state_file())
+
+
+def _pending_file() -> Path:
+    return tls_dir() / "dns-pending.json"
+
+
+def _challenge_file() -> Path:
+    return tls_dir() / "dns-challenge.txt"
+
+
+def _continue_file() -> Path:
+    return tls_dir() / "dns-continue"
+
+
+def _cancel_file() -> Path:
+    return tls_dir() / "dns-cancel"
+
+
+def _read_pending() -> dict | None:
+    try:
+        data = json.loads(_pending_file().read_text())
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _write_pending(**fields) -> dict:
+    current = _read_pending() or {}
+    current.update(fields)
+    current["updated_at"] = datetime.now().isoformat(timespec="seconds")
+    tls_dir().mkdir(parents=True, exist_ok=True)
+    temp = _pending_file().with_suffix(".tmp")
+    temp.write_text(json.dumps(current, indent=2))
+    os.replace(temp, _pending_file())
+    return current
+
+
+def _record_audit(admin_id: int | None, action: str, details: dict) -> None:
+    from app.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        db.add(AuditLog(user_id=admin_id, action=action, entity="system", details=details))
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+
+
+def _write_dns_hooks() -> tuple[str, str]:
+    hooks = tls_dir() / "hooks"
+    hooks.mkdir(parents=True, exist_ok=True)
+    tls_path = repr(str(tls_dir()))
+    auth = hooks / "dns_auth.py"
+    auth.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, time\n"
+        "from pathlib import Path\n"
+        f"tls = Path({tls_path})\n"
+        "domain = os.environ.get('CERTBOT_DOMAIN', '')\n"
+        "validation = os.environ.get('CERTBOT_VALIDATION', '')\n"
+        "(tls / 'dns-challenge.txt').write_text(domain + '\\n' + validation + '\\n')\n"
+        "deadline = time.time() + 3600\n"
+        "while time.time() < deadline:\n"
+        "    if (tls / 'dns-cancel').exists():\n"
+        "        raise SystemExit(1)\n"
+        "    if (tls / 'dns-continue').exists():\n"
+        "        break\n"
+        "    time.sleep(1)\n"
+        "else:\n"
+        "    raise SystemExit(1)\n"
+    )
+    cleanup = hooks / "dns_cleanup.py"
+    cleanup.write_text(
+        "#!/usr/bin/env python3\n"
+        "from pathlib import Path\n"
+        f"Path({repr(str(_challenge_file()))}).unlink(missing_ok=True)\n"
+    )
+    auth.chmod(0o755)
+    cleanup.chmod(0o755)
+    return str(auth), str(cleanup)
 
 
 def _api_locations(scheme: str) -> str:
@@ -204,6 +294,28 @@ def certificate_info(domain: str) -> dict | None:
     return info
 
 
+def _pending_status() -> dict | None:
+    pending = _read_pending()
+    if not pending:
+        return None
+    state = str(pending.get("status") or "")
+    active = state in ("starting", "waiting_dns", "verifying")
+    if active and (_dns_thread is None or not _dns_thread.is_alive()):
+        pending["status"] = "error"
+        pending["message"] = (
+            pending.get("message")
+            or "DNS validation process stopped unexpectedly. Start a new request."
+        )
+        state = "error"
+    if state in ("starting", "waiting_dns") and _challenge_file().is_file():
+        lines = _challenge_file().read_text().splitlines()
+        if len(lines) >= 2:
+            pending["status"] = "waiting_dns"
+            pending["record_name"] = f"_acme-challenge.{lines[0].strip()}"
+            pending["record_value"] = lines[1].strip()
+    return pending
+
+
 def tls_status() -> dict:
     state = load_state()
     domain = state.get("domain") or ""
@@ -215,7 +327,9 @@ def tls_status() -> dict:
         "email": state.get("email") or "",
         "staging": bool(state.get("staging", False)),
         "updated_at": state.get("updated_at"),
+        "method": state.get("method") or "http",
         "certificate": cert,
+        "pending": _pending_status(),
         "certbot_available": bool(shutil.which(CERTBOT_BIN)),
         "http_port": 80,
         "https_port": 443,
@@ -266,6 +380,130 @@ def _run_certbot(args: list[str], timeout: int = 240) -> str:
     return output
 
 
+def _run_dns_request(
+    admin_id: int, domain: str, email: str, staging: bool, force_renew: bool,
+) -> None:
+    global _dns_thread
+    try:
+        auth_hook, cleanup_hook = _write_dns_hooks()
+        config_dir, work_dir, logs_dir = certbot_dirs()
+        for directory in (config_dir, work_dir, logs_dir):
+            directory.mkdir(parents=True, exist_ok=True)
+        binary = shutil.which(CERTBOT_BIN) or CERTBOT_BIN
+        args = [
+            binary, "certonly", "--manual",
+            "--preferred-challenges", "dns",
+            "--manual-auth-hook", auth_hook,
+            "--manual-cleanup-hook", cleanup_hook,
+            "--cert-name", domain,
+            "--config-dir", str(config_dir),
+            "--work-dir", str(work_dir),
+            "--logs-dir", str(logs_dir),
+            "--domain", domain,
+            "--email", email,
+            "--agree-tos",
+            "--non-interactive",
+            "--no-eff-email",
+        ]
+        if force_renew:
+            args.append("--force-renewal")
+        else:
+            args.append("--keep-until-expiring")
+        if staging:
+            args.append("--staging")
+        result = subprocess.run(
+            args, capture_output=True, text=True, timeout=3600, check=False,
+        )
+        output = "\n".join(
+            part.strip() for part in (result.stdout, result.stderr) if part and part.strip()
+        )
+        if _cancel_file().exists():
+            raise RuntimeError("DNS validation cancelled")
+        if result.returncode != 0:
+            raise RuntimeError(output[-1500:] or f"certbot exited with {result.returncode}")
+        if not cert_exists(domain):
+            raise RuntimeError("certbot finished but the certificate files were not found")
+        save_state({
+            "domain": domain,
+            "email": email,
+            "staging": bool(staging),
+            "enabled": True,
+            "method": "dns",
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+        })
+        write_nginx_config(domain, True)
+        reload_nginx()
+        _write_pending(
+            status="success",
+            message=f"Certificate issued for {domain} using DNS-01.",
+        )
+        _record_audit(
+            admin_id,
+            "system.tls.renew" if force_renew else "system.tls.request",
+            {"domain": domain, "email": email, "staging": bool(staging), "challenge": "dns-01"},
+        )
+    except Exception as exc:
+        cancelled = _cancel_file().exists()
+        message = "DNS validation cancelled." if cancelled else str(exc)[-1500:]
+        _write_pending(status="cancelled" if cancelled else "error", message=message)
+        _record_audit(
+            admin_id,
+            "system.tls.request.failed",
+            {"domain": domain, "staging": bool(staging), "challenge": "dns-01", "error": message[-800:]},
+        )
+    finally:
+        for path in (_challenge_file(), _continue_file(), _cancel_file()):
+            path.unlink(missing_ok=True)
+        _dns_thread = None
+
+
+def start_dns_request(
+    db, admin, domain: str, email: str, staging: bool = False, force_renew: bool = False,
+) -> dict:
+    global _dns_thread
+    domain = validate_domain(domain)
+    email = validate_email(email)
+    if not shutil.which(CERTBOT_BIN):
+        raise RuntimeError("certbot is not installed in this container image")
+    if _dns_thread is not None and _dns_thread.is_alive():
+        raise ValueError("A DNS verification request is already in progress")
+    for path in (_challenge_file(), _continue_file(), _cancel_file()):
+        path.unlink(missing_ok=True)
+    _write_pending(
+        status="starting", method="dns-01", domain=domain, email=email,
+        staging=bool(staging), record_name=None, record_value=None,
+        message="Starting Let's Encrypt DNS-01 validation…",
+    )
+    _dns_thread = threading.Thread(
+        target=_run_dns_request,
+        args=(admin.id, domain, email, bool(staging), force_renew),
+        daemon=True,
+    )
+    _dns_thread.start()
+    return tls_status()
+
+
+def continue_dns_request(db, admin) -> dict:
+    pending = _pending_status()
+    if not pending or pending.get("status") != "waiting_dns":
+        raise ValueError("No DNS TXT challenge is waiting for verification yet")
+    _continue_file().touch()
+    _write_pending(
+        status="verifying",
+        message="DNS TXT record submitted; waiting for Let's Encrypt validation…",
+    )
+    return tls_status()
+
+
+def cancel_dns_request(db, admin) -> dict:
+    pending = _pending_status()
+    if not pending or pending.get("status") not in ("starting", "waiting_dns", "verifying"):
+        raise ValueError("No DNS verification request is in progress")
+    _cancel_file().touch()
+    _write_pending(status="cancelled", message="DNS validation cancelled.")
+    return tls_status()
+
+
 def request_certificate(db, admin, domain: str, email: str, staging: bool = False) -> dict:
     domain = validate_domain(domain)
     email = validate_email(email)
@@ -295,6 +533,7 @@ def request_certificate(db, admin, domain: str, email: str, staging: bool = Fals
         "email": email,
         "staging": bool(staging),
         "enabled": True,
+        "method": "http",
         "updated_at": datetime.now().isoformat(timespec="seconds"),
     }
     save_state(new_state)
@@ -313,6 +552,11 @@ def renew_certificate(db, admin) -> dict:
     domain = state.get("domain") or ""
     if not state.get("enabled") or not domain:
         raise ValueError("No HTTPS certificate is configured yet")
+    if state.get("method") == "dns":
+        return start_dns_request(
+            db, admin, domain, state.get("email") or "",
+            bool(state.get("staging")), force_renew=True,
+        )
     _prepare_challenge(state, domain)
     config_dir, work_dir, logs_dir = certbot_dirs()
     output = _run_certbot([

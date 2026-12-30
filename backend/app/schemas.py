@@ -802,6 +802,7 @@ class TlsCertificateRequest(BaseModel):
     domain: str
     email: str
     staging: bool = False
+    challenge: str = "http"
 
 
 class PayslipDownloadRequest(BaseModel):

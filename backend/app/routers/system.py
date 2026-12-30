@@ -22,7 +22,10 @@ from app.schemas import SoftwareUpdateApplyRequest, TlsCertificateRequest
 from app.services import scheduler as scheduler_service
 from app.services.docker_api import DockerAPIError
 from app.services.software_update import apply_update, software_status
-from app.services.tls import renew_certificate, request_certificate, tls_status
+from app.services.tls import (
+    cancel_dns_request, continue_dns_request, renew_certificate,
+    request_certificate, start_dns_request, tls_status,
+)
 
 router = APIRouter(prefix="/api/system", tags=["System"])
 
@@ -319,7 +322,14 @@ def https_request(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    challenge = (payload.challenge or "http").strip().lower()
     try:
+        if challenge == "dns":
+            return start_dns_request(
+                db, admin, payload.domain, payload.email, payload.staging,
+            )
+        if challenge != "http":
+            raise ValueError("Unknown challenge type")
         return request_certificate(
             db, admin, payload.domain, payload.email, payload.staging,
         )
@@ -329,6 +339,22 @@ def https_request(
         raise HTTPException(504, "Let's Encrypt request timed out") from exc
     except (RuntimeError, OSError) as exc:
         raise HTTPException(400, f"Certificate request failed: {exc}") from exc
+
+
+@router.post("/tls/dns/continue")
+def https_dns_continue(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    try:
+        return continue_dns_request(db, admin)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/tls/dns/cancel")
+def https_dns_cancel(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    try:
+        return cancel_dns_request(db, admin)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/tls/renew")
