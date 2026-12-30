@@ -1,10 +1,11 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.auth import (
-    create_access_token, get_current_user, hash_password, user_to_dict, verify_password,
+    clear_session_cookie, create_access_token, get_current_user, hash_password,
+    set_session_cookie, user_to_dict, verify_password,
 )
 from app.database import get_db
 from app.models import Employee, User
@@ -14,7 +15,7 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 
 @router.post("/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.username == payload.username).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
@@ -22,8 +23,10 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=403, detail="This account has been disabled")
     user.last_login = datetime.now()
     db.commit()
+    token = create_access_token(user.id)
+    set_session_cookie(response, token)
     return {
-        "access_token": create_access_token(user.id),
+        "access_token": token,
         "token_type": "bearer",
         "user": user_to_dict(user),
     }
@@ -32,6 +35,24 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 @router.get("/me")
 def me(user: User = Depends(get_current_user)):
     return user_to_dict(user)
+
+
+@router.post("/refresh")
+def refresh(response: Response, user: User = Depends(get_current_user)):
+    """Extend the session by 15 minutes on user activity."""
+    token = create_access_token(user.id)
+    set_session_cookie(response, token)
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": user_to_dict(user),
+    }
+
+
+@router.post("/logout")
+def logout(response: Response):
+    clear_session_cookie(response)
+    return {"message": "Logged out"}
 
 
 @router.post("/change-password")

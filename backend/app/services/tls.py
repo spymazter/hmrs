@@ -17,6 +17,7 @@ from app.config import settings
 from app.models import AuditLog
 
 _dns_thread: threading.Thread | None = None
+_pending_lock = threading.RLock()
 
 DOMAIN_RE = re.compile(
     r"^(?=.{1,253}$)([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[A-Za-z]{2,63}$"
@@ -115,22 +116,24 @@ def _cancel_file() -> Path:
 
 
 def _read_pending() -> dict | None:
-    try:
-        data = json.loads(_pending_file().read_text())
-        return data if isinstance(data, dict) else None
-    except (OSError, ValueError):
-        return None
+    with _pending_lock:
+        try:
+            data = json.loads(_pending_file().read_text())
+            return data if isinstance(data, dict) else None
+        except (OSError, ValueError):
+            return None
 
 
 def _write_pending(**fields) -> dict:
-    current = _read_pending() or {}
-    current.update(fields)
-    current["updated_at"] = datetime.now().isoformat(timespec="seconds")
-    tls_dir().mkdir(parents=True, exist_ok=True)
-    temp = _pending_file().with_suffix(".tmp")
-    temp.write_text(json.dumps(current, indent=2))
-    os.replace(temp, _pending_file())
-    return current
+    with _pending_lock:
+        current = _read_pending() or {}
+        current.update(fields)
+        current["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        tls_dir().mkdir(parents=True, exist_ok=True)
+        temp = _pending_file().with_name(f"dns-pending-{threading.get_ident()}.tmp")
+        temp.write_text(json.dumps(current, indent=2))
+        os.replace(temp, _pending_file())
+        return current
 
 
 def _record_audit(admin_id: int | None, action: str, details: dict) -> None:
@@ -231,6 +234,9 @@ server {{
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:SSL:10m;
     ssl_session_timeout 1d;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
 {_api_locations("https")}
 }}

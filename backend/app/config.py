@@ -6,7 +6,10 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     APP_COMMIT: str = "dev"
     SECRET_KEY: str = "please-change-this-secret-key-in-production"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    # Browser session cookie: HttpOnly, Secure (HTTPS only), SameSite=Strict.
+    SESSION_COOKIE_NAME: str = "hrms_session"
+    SESSION_TIMEOUT_MINUTES: int = 15
+    COOKIE_SECURE: bool = True
 
     # Software update settings (admin-only System page).
     GITHUB_REPO: str = "spymazter/hmrs"

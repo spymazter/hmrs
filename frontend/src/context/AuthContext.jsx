@@ -1,35 +1,74 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import api from '../api'
 
 const AuthContext = createContext(null)
+const SESSION_IDLE_MS = 15 * 60 * 1000
+const REFRESH_THROTTLE_MS = 60 * 1000
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    const token = localStorage.getItem('hrms_token')
-    if (!token) {
-      setLoading(false)
-      return
-    }
+    // Remove any legacy token left from the previous localStorage auth scheme.
+    localStorage.removeItem('hrms_token')
     api.get('/auth/me')
       .then((res) => setUser(res.data))
-      .catch(() => localStorage.removeItem('hrms_token'))
+      .catch(() => setUser(null))
       .finally(() => setLoading(false))
   }, [])
 
   const login = async (username, password) => {
     const res = await api.post('/auth/login', { username, password })
-    localStorage.setItem('hrms_token', res.data.access_token)
     setUser(res.data.user)
     return res.data.user
   }
 
-  const logout = () => {
+  const logout = useCallback(async () => {
+    try {
+      await api.post('/auth/logout')
+    } catch {
+      // Cookie expiry/server-side logout still applies; clear client state anyway.
+    }
     localStorage.removeItem('hrms_token')
     setUser(null)
-  }
+  }, [])
+
+  useEffect(() => {
+    if (!user) return undefined
+    let idleTimer
+    let lastReset = 0
+    let lastRefresh = Date.now()
+    let refreshing = false
+
+    const resetTimer = () => {
+      clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => { logout() }, SESSION_IDLE_MS)
+    }
+
+    const onActivity = () => {
+      const now = Date.now()
+      if (now - lastReset < 1000) return
+      lastReset = now
+      resetTimer()
+      if (now - lastRefresh > REFRESH_THROTTLE_MS && !refreshing) {
+        lastRefresh = now
+        refreshing = true
+        api.post('/auth/refresh')
+          .then((res) => { if (res.data?.user) setUser(res.data.user) })
+          .catch((err) => { if (err.response?.status === 401) setUser(null) })
+          .finally(() => { refreshing = false })
+      }
+    }
+
+    const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart']
+    events.forEach((name) => window.addEventListener(name, onActivity, { passive: true }))
+    resetTimer()
+    return () => {
+      clearTimeout(idleTimer)
+      events.forEach((name) => window.removeEventListener(name, onActivity))
+    }
+  }, [user?.id, logout])
 
   const refreshUser = async () => {
     try {

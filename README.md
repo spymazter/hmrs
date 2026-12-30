@@ -144,6 +144,7 @@ If the device is unreachable in `live` mode, the Devices page shows the connecti
 - **Leave management** — leave types, applications, approvals, Admin/HR employee balance lookup with the latest application date, integration with attendance and payroll (paid leave days).
 - **Employee portal** — own profile (including DOB and nominee details), KYC uploads, attendance, leave applications and salary slips.
 - **Audit-friendly** — raw punches are kept alongside computed records so recomputation is safe.
+- **Session security** — browser sessions use an `HttpOnly; Secure; SameSite=Strict` cookie (`hrms_session`) with a **15-minute timeout**; activity refreshes the session and the UI logs out after 15 minutes of inactivity. Legacy `localStorage` token storage is removed; API clients may still send `Authorization: Bearer`. HTTPS nginx config sends HSTS. Set `COOKIE_SECURE=false` only for plain-HTTP local development.
 
 ## Advanced Time & Attendance reporting engine
 
