@@ -26,6 +26,8 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 NGINX_BIN = "/usr/sbin/nginx"
 NGINX_CONFIG_PATH = Path("/etc/nginx/conf.d/default.conf")
 CERTBOT_BIN = "certbot"
+PRODUCTION_ACME_SERVER = "https://acme-v02.api.letsencrypt.org/directory"
+STAGING_ACME_SERVER = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
 
 def _data_root() -> Path:
@@ -390,6 +392,10 @@ def _run_dns_request(
         for directory in (config_dir, work_dir, logs_dir):
             directory.mkdir(parents=True, exist_ok=True)
         binary = shutil.which(CERTBOT_BIN) or CERTBOT_BIN
+        previous = load_state()
+        must_force = force_renew or (
+            cert_exists(domain) and bool(previous.get("staging")) != bool(staging)
+        )
         args = [
             binary, "certonly", "--manual",
             "--preferred-challenges", "dns",
@@ -404,13 +410,9 @@ def _run_dns_request(
             "--agree-tos",
             "--non-interactive",
             "--no-eff-email",
+            "--server", STAGING_ACME_SERVER if staging else PRODUCTION_ACME_SERVER,
         ]
-        if force_renew:
-            args.append("--force-renewal")
-        else:
-            args.append("--keep-until-expiring")
-        if staging:
-            args.append("--staging")
+        args.append("--force-renewal" if must_force else "--keep-until-expiring")
         result = subprocess.run(
             args, capture_output=True, text=True, timeout=3600, check=False,
         )
@@ -510,6 +512,7 @@ def request_certificate(db, admin, domain: str, email: str, staging: bool = Fals
     state = load_state()
     _prepare_challenge(state, domain)
     config_dir, work_dir, logs_dir = certbot_dirs()
+    must_force = cert_exists(domain) and bool(state.get("staging")) != bool(staging)
     args = [
         "certonly", "--webroot",
         "--webroot-path", str(acme_webroot()),
@@ -521,10 +524,9 @@ def request_certificate(db, admin, domain: str, email: str, staging: bool = Fals
         "--agree-tos",
         "--non-interactive",
         "--no-eff-email",
-        "--keep-until-expiring",
+        "--server", STAGING_ACME_SERVER if staging else PRODUCTION_ACME_SERVER,
+        "--force-renewal" if must_force else "--keep-until-expiring",
     ]
-    if staging:
-        args.append("--staging")
     _run_certbot(args)
     if not cert_exists(domain):
         raise RuntimeError("certbot finished but the certificate files were not found")

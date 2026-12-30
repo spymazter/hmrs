@@ -99,7 +99,7 @@ def test_request_and_renew_certificate(monkeypatch, tmp_path):
 
         certbot_calls = [cmd for cmd in calls if "certonly" in cmd]
         assert len(certbot_calls) == 1
-        assert "--staging" in certbot_calls[0]
+        assert tls.STAGING_ACME_SERVER in certbot_calls[0]
         assert "hrms.example.com" in certbot_calls[0]
         config = (tmp_path / "nginx-default.conf").read_text()
         assert "listen 443 ssl;" in config
@@ -172,6 +172,7 @@ def test_manual_dns_request_flow_writes_txt_and_continues(monkeypatch, tmp_path)
         certbot_call = next(cmd for cmd in calls if "certonly" in cmd)
         assert "--manual" in certbot_call
         assert "dns" in certbot_call
+        assert tls.PRODUCTION_ACME_SERVER in certbot_call
         assert any(action == "system.tls.request" for action, _ in audits)
     finally:
         db.close()
