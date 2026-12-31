@@ -6,6 +6,12 @@ const SESSION_IDLE_MS = 15 * 60 * 1000
 const REFRESH_THROTTLE_MS = 60 * 1000
 const REMEMBER_KEY = 'hrms_remember'
 
+function persistNativeSession() {
+  try {
+    if (window.HRMSAndroid?.persistSession) window.HRMSAndroid.persistSession()
+  } catch { /* native bridge is only available in the Android app */ }
+}
+
 function defaultRemember() {
   const saved = localStorage.getItem(REMEMBER_KEY)
   if (saved !== null) return saved === '1'
@@ -34,6 +40,7 @@ export function AuthProvider({ children }) {
     localStorage.setItem('hrms_last_username', username)
     setRemember(remembered)
     setUser(res.data.user)
+    persistNativeSession()
     return res.data.user
   }
 
@@ -70,7 +77,7 @@ export function AuthProvider({ children }) {
         lastRefresh = now
         refreshing = true
         api.post('/auth/refresh', { remember })
-          .then((res) => { if (res.data?.user) setUser(res.data.user) })
+          .then((res) => { if (res.data?.user) { setUser(res.data.user); persistNativeSession() } })
           .catch((err) => { if (err.response?.status === 401) setUser(null) })
           .finally(() => { refreshing = false })
       }

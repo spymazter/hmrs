@@ -129,7 +129,9 @@ export default function Login() {
           </form>
           <div className="login-trust">
             <ShieldCheck size={15} aria-hidden="true" />
-            <span>Encrypted session · automatically locks after 15 minutes of inactivity</span>
+            <span>{remember
+              ? 'Remembered session · stays signed in on this device for up to 30 days'
+              : 'Encrypted session · automatically locks after 15 minutes of inactivity'}</span>
           </div>
         </div>
         <div className="login-mobile-copyright">{COPYRIGHT_NOTICE}</div>
