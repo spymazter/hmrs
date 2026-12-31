@@ -15,3 +15,6 @@ frontend/dist/
 *.pdf
 *.log
 .DS_Store
+
+# Local credential exports
+hrms_new_logins_*.xlsx
