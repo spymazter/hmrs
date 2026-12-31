@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import hash_password, require, user_to_dict
+from app.config import settings
 from app.database import get_db
 from app.models import Role, RoleGroup, User
 from app.rbac import (
@@ -152,13 +153,14 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), actor=Depend
     if email and db.query(User).filter(User.email == email).first():
         raise HTTPException(400, "Email is already in use by another user")
     roles, groups = _resolve_assignments(db, payload.role_ids, payload.group_ids, actor)
+    needs_setup = settings.FORCE_NEW_USER_PASSWORD_RESET and bool(payload.employee_id)
     user = User(
         username=payload.username, email=email,
         full_name=payload.full_name, is_active=payload.is_active,
         employee_id=payload.employee_id,
         password_hash=hash_password(payload.password),
-        must_change_password=bool(payload.employee_id),
-        profile_completed=not bool(payload.employee_id),
+        must_change_password=needs_setup,
+        profile_completed=not needs_setup,
     )
     user.roles = roles
     user.groups = groups
@@ -194,14 +196,15 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_db)
 
     if "employee_id" in data:
         if data["employee_id"]:
-            user.profile_completed = False
-            user.must_change_password = True
+            needs_setup = settings.FORCE_NEW_USER_PASSWORD_RESET
+            user.profile_completed = not needs_setup
+            user.must_change_password = needs_setup
         else:
             user.profile_completed = True
             user.must_change_password = False
     if password:
         user.password_hash = hash_password(password)
-        if user.employee_id:
+        if user.employee_id and settings.FORCE_NEW_USER_PASSWORD_RESET:
             user.must_change_password = True
     try:
         db.commit()

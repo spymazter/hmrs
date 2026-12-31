@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     SESSION_TIMEOUT_MINUTES: int = 15
     COOKIE_SECURE: bool = True
 
+    # Temporary switch: when false, new accounts can log in without a forced
+    # password reset / first-login onboarding. Set FORCE_NEW_USER_PASSWORD_RESET=true
+    # to restore compulsory password reset for newly created users.
+    FORCE_NEW_USER_PASSWORD_RESET: bool = False
+
     # Software update settings (admin-only System page).
     GITHUB_REPO: str = "spymazter/hmrs"
     GITHUB_TOKEN: str = ""

@@ -8,6 +8,7 @@ from openpyxl import Workbook
 from sqlalchemy.orm import Session
 
 from app.auth import can, get_current_user, hash_password, require
+from app.config import settings
 from app.database import get_db
 from app.models import Employee, Role, User
 from app.schemas import (
@@ -270,8 +271,8 @@ def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db), _=De
                 password_hash=hash_password(payload.login_password or "emp123"),
                 employee_id=employee.id,
                 roles=[employee_role] if employee_role else [],
-                must_change_password=True,
-                profile_completed=False,
+                must_change_password=settings.FORCE_NEW_USER_PASSWORD_RESET,
+                profile_completed=not settings.FORCE_NEW_USER_PASSWORD_RESET,
             )
             db.add(login)
         db.commit()

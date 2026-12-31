@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sqlalchemy import func
 
 from app.auth import hash_password
+from app.config import settings
 from app.database import SessionLocal
 from app.models import Employee, Role, User
 from app.rbac import ROLE_DESCRIPTIONS, role_permissions
@@ -93,8 +94,8 @@ def _ensure_manager_user(db, employee: Employee, username: str, role: Role, keep
             password_hash=hash_password(TEMP_PASSWORD),
             employee_id=employee.id,
             is_active=True,
-            must_change_password=True,
-            profile_completed=False,
+            must_change_password=settings.FORCE_NEW_USER_PASSWORD_RESET,
+            profile_completed=not settings.FORCE_NEW_USER_PASSWORD_RESET,
         )
         db.add(user)
         db.flush()
@@ -102,6 +103,9 @@ def _ensure_manager_user(db, employee: Employee, username: str, role: Role, keep
     else:
         user.employee_id = employee.id
         user.is_active = True
+        if not settings.FORCE_NEW_USER_PASSWORD_RESET:
+            user.must_change_password = False
+            user.profile_completed = True
     current = {r.name.casefold(): r for r in user.roles}
     for keep in keep_roles:
         current.setdefault(keep.name.casefold(), keep)
