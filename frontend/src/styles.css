@@ -736,7 +736,16 @@ tbody tr:hover { background: #F2FBFA; }
   .login-orb { display: none; }
 }
 @media (max-width: 850px) {
-  .sidebar { box-shadow: 18px 0 50px rgba(0,0,0,.28); width: 86vw; max-width: 300px; }
+  .sidebar {
+    left: 0; width: 86vw; max-width: 300px;
+    transform: translateX(-110%); visibility: hidden;
+    transition: transform .26s cubic-bezier(.2, .8, .2, 1), visibility .26s;
+    will-change: transform; box-shadow: 18px 0 50px rgba(0,0,0,.28);
+  }
+  .sidebar.open {
+    transform: translateX(0); visibility: visible;
+    transition: transform .26s cubic-bezier(.2, .8, .2, 1), visibility 0s;
+  }
   .topbar { height: 62px; padding: 0 14px; }
   .content { padding: 18px 14px 36px; }
   .page-title { font-size: 21px; }
