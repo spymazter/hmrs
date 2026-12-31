@@ -5,6 +5,7 @@ their meaning, while new requests move through manager approval, HR verification
 and admin final approval.
 """
 
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -61,6 +62,62 @@ def date_span(leave: LeaveRequest) -> list[date]:
         days.append(current)
         current += timedelta(days=1)
     return days
+
+
+def _add_months(value: date, months: int) -> date:
+    """Return the same calendar day shifted by whole months (day clamped)."""
+    index = (value.year * 12 + value.month - 1) + months
+    year, month_index = divmod(index, 12)
+    month = month_index + 1
+    day = min(value.day, monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def _monthly_cl_credits(employee: Employee, year: int, reference_date: date) -> int:
+    """Count monthly CL credits earned within *year* up to *reference_date*.
+
+    CL starts after the first completed month of service and credits another
+    day on each monthly anniversary after that.
+    """
+    doj = employee.date_of_joining
+    if not doj:
+        return 0
+    cutoff = min(reference_date, date(year, 12, 31))
+    if cutoff < date(year, 1, 1):
+        return 0
+    first_month = max(1, (year - doj.year) * 12 - (doj.month - 1))
+    credits = 0
+    for step in range(first_month, first_month + 15):
+        anniversary = _add_months(doj, step)
+        if anniversary.year < year:
+            continue
+        if anniversary.year > year:
+            break
+        if anniversary <= cutoff:
+            credits += 1
+    return credits
+
+
+def effective_quota_for(
+    db: Session, employee: Employee, leave_type: LeaveType, year: int,
+    reference_date: date | None = None,
+) -> tuple[float, str]:
+    """Quota after new-employee service rules for the given date."""
+    base_quota, source = quota_for(db, employee, leave_type, year)
+    code = code_for(leave_type)
+    doj = employee.date_of_joining if employee else None
+    ref = reference_date or date.today()
+    if not doj:
+        return base_quota, source
+    if code == "EL" and ref < _add_months(doj, 12):
+        return 0.0, source
+    if code == "RH" and ref < _add_months(doj, 6):
+        return 0.0, source
+    if code == "CL":
+        earned = float(_monthly_cl_credits(employee, year, ref))
+        if base_quota > 0:
+            base_quota = min(base_quota, earned)
+    return base_quota, source
 
 
 def leave_type_by_code(db: Session, code: str) -> LeaveType | None:
@@ -137,14 +194,24 @@ def _count_days(
 
 
 def leave_balances(
-    db: Session, employee: Employee, year: int, leave_type_id: int | None = None
+    db: Session, employee: Employee, year: int, leave_type_id: int | None = None,
+    reference_date: date | None = None,
 ) -> list[dict]:
     query = db.query(LeaveType).filter(LeaveType.is_active.is_(True))
     if leave_type_id:
         query = query.filter(LeaveType.id == leave_type_id)
+    today = date.today()
+    if reference_date is not None:
+        ref = reference_date
+    elif year < today.year:
+        ref = date(year, 12, 31)
+    elif year == today.year:
+        ref = today
+    else:
+        ref = date(year, 1, 1)
     rows = []
     for leave_type in query.order_by(LeaveType.name).all():
-        quota, source = quota_for(db, employee, leave_type, year)
+        quota, source = effective_quota_for(db, employee, leave_type, year, ref)
         used = _count_days(db, employee.id, leave_type.id, year, FINAL_STATUSES)
         pending = _count_days(db, employee.id, leave_type.id, year, ACTIVE_STATUSES)
         code = code_for(leave_type)
@@ -168,22 +235,68 @@ def leave_balances(
 
 def _ensure_quota(
     db: Session, employee: Employee, leave_type: LeaveType, days: float, year: int,
-    exclude_id: int | None = None,
+    exclude_id: int | None = None, reference_date: date | None = None,
 ) -> None:
     code = code_for(leave_type)
     if code == "LOP":
         return  # Loss of pay is not quota-bound.
-    quota, _ = quota_for(db, employee, leave_type, year)
+    quota, _ = effective_quota_for(
+        db, employee, leave_type, year, reference_date or date(year, 1, 1),
+    )
     used = _count_days(db, employee.id, leave_type.id, year, FINAL_STATUSES, exclude_id)
     pending = _count_days(db, employee.id, leave_type.id, year, ACTIVE_STATUSES, exclude_id)
     if used + pending + days > quota:
         if code == "RH":
             raise HTTPException(400, f"Only {quota:g} restricted holidays are allowed per year")
+        if code == "CL" and quota == 0:
+            raise HTTPException(
+                400,
+                "No Casual Leave is available yet - 1 CL is credited after each completed month of service",
+            )
         raise HTTPException(
             400,
             f"Insufficient {leave_type.name} balance: quota {quota:g}, "
             f"used {used:g}, pending {pending:g}, requested {days:g}",
         )
+
+
+def _ensure_cl_continuous_limit(
+    db: Session, employee: Employee, leave_type: LeaveType,
+    from_date: date, to_date: date, exclude_id: int | None = None,
+) -> None:
+    if code_for(leave_type) != "CL":
+        return
+    if (to_date - from_date).days + 1 > 3:
+        raise HTTPException(
+            400, "Casual Leave can be taken continuously for a maximum of 3 days",
+        )
+    rows = (
+        db.query(LeaveRequest)
+        .filter(
+            LeaveRequest.employee_id == employee.id,
+            LeaveRequest.leave_type_id == leave_type.id,
+            LeaveRequest.status.in_(FINAL_STATUSES | ACTIVE_STATUSES),
+        )
+        .all()
+    )
+    intervals = [
+        (row.from_date, row.to_date) for row in rows
+        if not (exclude_id and row.id == exclude_id)
+    ]
+    intervals.append((from_date, to_date))
+    intervals.sort()
+    merged: list[list[date]] = []
+    for start, end in intervals:
+        if merged and start <= merged[-1][1] + timedelta(days=1):
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    for start, end in merged:
+        if start <= to_date and end >= from_date and (end - start).days + 1 > 3:
+            raise HTTPException(
+                400,
+                "Casual Leave can be taken continuously for a maximum of 3 days",
+            )
 
 
 def _ensure_restricted_holiday(
@@ -200,7 +313,7 @@ def _ensure_restricted_holiday(
         raise HTTPException(400, "Selected restricted holiday is not available")
     if holiday.year != from_date.year or holiday.holiday_date != from_date or from_date != to_date:
         raise HTTPException(400, "RH leave must be a single day matching the selected holiday")
-    quota, _ = quota_for(db, employee, leave_type, from_date.year)
+    quota, _ = effective_quota_for(db, employee, leave_type, from_date.year, from_date)
     rows = (
         db.query(LeaveRequest)
         .filter(
@@ -233,7 +346,21 @@ def validate_application(
     days = (to_date - from_date).days + 1
     if from_date.year != to_date.year:
         raise HTTPException(400, "Leave applications must stay within one calendar year")
-    _ensure_quota(db, employee, leave_type, days, from_date.year, exclude_id)
+    code = code_for(leave_type)
+    doj = employee.date_of_joining
+    if doj and code == "EL" and from_date < _add_months(doj, 12):
+        raise HTTPException(
+            400, "Earned Leave (EL) becomes available only after completing 1 year of service",
+        )
+    if doj and code == "RH" and from_date < _add_months(doj, 6):
+        raise HTTPException(
+            400, "Restricted Holiday (RH) is not available during the first 6 months of service",
+        )
+    _ensure_cl_continuous_limit(db, employee, leave_type, from_date, to_date, exclude_id)
+    _ensure_quota(
+        db, employee, leave_type, days, from_date.year, exclude_id,
+        reference_date=from_date,
+    )
     return _ensure_restricted_holiday(
         db, employee, leave_type, from_date, to_date, restricted_holiday_id, exclude_id
     )

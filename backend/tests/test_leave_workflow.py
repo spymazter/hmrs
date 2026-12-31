@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base
 from app.models import (
     AttendanceRecord, Employee, LeaveRequest, LeaveType, PayrollPeriod,
-    PunchLog, Role, SalaryStructure, Shift, User,
+    PunchLog, RestrictedHoliday, Role, SalaryStructure, Shift, User,
 )
 from app.routers import leaves as leaves_router, master as master_router
 from app.schemas import (
@@ -35,12 +35,12 @@ def _role(db, name, permissions):
     return role
 
 
-def _employee(db, code, uid, shift=None, manager=None):
+def _employee(db, code, uid, shift=None, manager=None, doj=date(2024, 1, 1)):
     employee = Employee(
         employee_code=code, first_name=code, last_name="Test",
         device_user_id=uid, status="active", shift_id=shift.id if shift else None,
         manager_id=manager.id if manager else None,
-        date_of_joining=date(2026, 1, 1),
+        date_of_joining=doj,
     )
     db.add(employee)
     db.flush()
@@ -245,7 +245,8 @@ def test_hr_yearly_quota_upload_and_balances():
         result = asyncio.run(leaves_router.upload_quotas(file, db, hr))
         assert result["skipped"] == []
         balances = leaves_router.list_balances(2026, employee.id, db, hr)
-        assert next(row for row in balances if row["leave_type_code"] == "CL")["quota"] == 15
+        # CL is credited at 1 day per completed month, capped at 12 per year.
+        assert next(row for row in balances if row["leave_type_code"] == "CL")["quota"] == 12
         assert next(row for row in balances if row["leave_type_code"] == "EL")["quota"] == 21
     finally:
         db.close()
@@ -381,5 +382,99 @@ def test_leave_requests_can_be_scoped_to_one_employee():
         with pytest.raises(HTTPException) as exc:
             leaves_router.list_requests(None, second.id, db, first_user)
         assert exc.value.status_code == 403
+    finally:
+        db.close()
+
+
+def test_new_employee_cl_monthly_accrual_and_three_day_limit():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin_role = _role(db, "AdminCLRule", ALL_LEAVE_CODES)
+        admin = _user(db, "admin-cl-rule", admin_role)
+        employee = _employee(db, "NEWCL1", "9401", doj=date(2026, 5, 6))
+        casual = _leave_type(db, "CL")
+
+        # No CL before completing the first month of service.
+        with pytest.raises(HTTPException, match="No Casual Leave is available yet"):
+            _apply(db, admin, employee, casual, date(2026, 6, 5), date(2026, 6, 5))
+
+        # First CL is credited after completing 1 month (June 6).
+        first = _apply(db, admin, employee, casual, date(2026, 6, 6), date(2026, 6, 6))
+        assert first.status == "pending"
+
+        balances = {
+            row["leave_type_code"]: row
+            for row in leave_balances(db, employee, 2026, reference_date=date(2026, 12, 31))
+        }
+        assert balances["CL"]["quota"] == 7
+        assert balances["EL"]["quota"] == 0
+        assert balances["RH"]["quota"] == 2
+
+        earlier = {
+            row["leave_type_code"]: row
+            for row in leave_balances(db, employee, 2026, reference_date=date(2026, 11, 5))
+        }
+        assert earlier["CL"]["quota"] == 5
+        assert earlier["RH"]["quota"] == 0
+
+        # A continuous CL request cannot exceed 3 days.
+        with pytest.raises(HTTPException, match="maximum of 3 days"):
+            _apply(db, admin, employee, casual, date(2026, 12, 10), date(2026, 12, 13))
+
+        three_days = _apply(db, admin, employee, casual, date(2026, 12, 10), date(2026, 12, 12))
+        assert three_days.status == "pending"
+
+        # Splitting adjacent days cannot bypass the 3 continuous days limit.
+        with pytest.raises(HTTPException, match="maximum of 3 days"):
+            _apply(db, admin, employee, casual, date(2026, 12, 13), date(2026, 12, 13))
+    finally:
+        db.close()
+
+
+def test_new_employee_el_after_one_year_and_no_rh_first_six_months():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin_role = _role(db, "AdminServiceRule", ALL_LEAVE_CODES)
+        admin = _user(db, "admin-service-rule", admin_role)
+        employee = _employee(db, "NEWEL1", "9411", doj=date(2026, 5, 6))
+        earned = _leave_type(db, "EL")
+
+        with pytest.raises(HTTPException, match="after completing 1 year"):
+            _apply(db, admin, employee, earned, date(2026, 12, 1), date(2026, 12, 1))
+        with pytest.raises(HTTPException, match="after completing 1 year"):
+            _apply(db, admin, employee, earned, date(2027, 5, 5), date(2027, 5, 5))
+
+        one_year_leave = _apply(db, admin, employee, earned, date(2027, 5, 6), date(2027, 5, 6))
+        assert one_year_leave.status == "pending"
+
+        rh_employee = _employee(db, "NEWRH1", "9412", doj=date(2026, 11, 24))
+        rh_type = _leave_type(db, "RH")
+        before = RestrictedHoliday(
+            name="RH before 6 months", holiday_date=date(2027, 5, 23),
+            year=2027, is_active=True,
+        )
+        on_day = RestrictedHoliday(
+            name="RH after 6 months", holiday_date=date(2027, 5, 24),
+            year=2027, is_active=True,
+        )
+        db.add_all([before, on_day])
+        db.flush()
+        with pytest.raises(HTTPException, match="first 6 months"):
+            _apply(db, admin, rh_employee, rh_type, before.holiday_date, before.holiday_date, rh_id=before.id)
+        allowed = _apply(db, admin, rh_employee, rh_type, on_day.holiday_date, on_day.holiday_date, rh_id=on_day.id)
+        assert allowed.status == "pending"
+
+        balances = {
+            row["leave_type_code"]: row
+            for row in leave_balances(db, rh_employee, 2027, reference_date=date(2027, 5, 23))
+        }
+        assert balances["RH"]["quota"] == 0
+        balances_after = {
+            row["leave_type_code"]: row
+            for row in leave_balances(db, rh_employee, 2027, reference_date=date(2027, 5, 24))
+        }
+        assert balances_after["RH"]["quota"] == 2
     finally:
         db.close()
