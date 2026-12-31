@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="brand">#0F766E</color>
-    <color name="brand_dark">#115E59</color>
+    <color name="brand_dark">#083344</color>
+    <color name="splash_mint">#CCFBF1</color>
+    <color name="splash_gold">#FDE68A</color>
     <color name="text_muted">#64748B</color>
 </resources>

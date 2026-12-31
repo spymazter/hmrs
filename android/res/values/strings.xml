@@ -7,4 +7,7 @@
     <string name="offline_message">Check your internet connection and try again.</string>
     <string name="retry">Retry</string>
     <string name="chooser_title">Choose a file</string>
+    <string name="app_brand_title">Vittala HRMS</string>
+    <string name="splash_tagline">Secure staff workspace</string>
+    <string name="splash_copyright">© 2026 Vittala International Institute of Ophthalmology</string>
 </resources>

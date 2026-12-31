@@ -65,7 +65,9 @@ public class MainActivity extends Activity {
     private WebView webView;
     private ProgressBar progress;
     private View errorView;
+    private View splashView;
     private TextView errorMessage;
+    private boolean splashHidden = false;
     private ValueCallback<Uri[]> filePathCallback;
     private String serverHost;
 
@@ -78,7 +80,9 @@ public class MainActivity extends Activity {
         webView = findViewById(R.id.webview);
         progress = findViewById(R.id.progress);
         errorView = findViewById(R.id.error_view);
+        splashView = findViewById(R.id.splash_view);
         errorMessage = findViewById(R.id.error_message);
+        webView.setAlpha(0f);
 
         String startUrl = getString(R.string.default_server_url);
         serverHost = Uri.parse(startUrl).getHost();
@@ -132,11 +136,13 @@ public class MainActivity extends Activity {
                 progress.setProgress(100);
                 progress.setVisibility(View.GONE);
                 view.evaluateJavascript(DOWNLOAD_HOOK_JS, null);
+                hideSplash();
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
+                    hideSplash();
                     showError(error != null ? String.valueOf(error.getDescription()) : null);
                 }
             }
@@ -213,6 +219,34 @@ public class MainActivity extends Activity {
             webView.restoreState(savedInstanceState);
         } else {
             webView.loadUrl(startUrl);
+        }
+        webView.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing()) {
+                    hideSplash();
+                }
+            }
+        }, 12000);
+    }
+
+    private void hideSplash() {
+        if (splashHidden) return;
+        splashHidden = true;
+        if (splashView != null) {
+            splashView.animate()
+                .alpha(0f)
+                .setDuration(450)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        splashView.setVisibility(View.GONE);
+                    }
+                })
+                .start();
+        }
+        if (webView != null) {
+            webView.animate().alpha(1f).setDuration(450).start();
         }
     }
 
