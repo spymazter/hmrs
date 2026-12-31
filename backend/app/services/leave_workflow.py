@@ -45,6 +45,11 @@ def is_final_approved(leave: LeaveRequest) -> bool:
     return leave.status in FINAL_STATUSES
 
 
+def is_final_decided(leave: LeaveRequest) -> bool:
+    """True once a Super Manager / Admin has made the locked final decision."""
+    return leave.final_decided_at is not None or leave.status == "approved"
+
+
 def is_active(leave: LeaveRequest) -> bool:
     return leave.status in ACTIVE_STATUSES
 
@@ -346,14 +351,10 @@ def manager_approve(
 def final_approve(
     db: Session, leave: LeaveRequest, user: User
 ) -> LeaveRequest:
-    if leave.status in ("approved", "rejected"):
-        raise HTTPException(400, "This leave request is already decided")
-    if leave.status not in ("manager_approved", "verified"):
-        raise HTTPException(400, "Manager approval is required before final approval")
-    if not leave.manager_approved_at:
-        raise HTTPException(400, "Manager approval is required before final approval")
-    if not leave.hr_verified_at:
-        raise HTTPException(400, "HR must verify attendance and leave balance first")
+    """Super Manager / Admin final approval. Can act directly on pending requests
+    and can override a departmental manager rejection. Final decisions are locked."""
+    if is_final_decided(leave):
+        raise HTTPException(400, "This leave request already has a final decision")
     employee = db.get(Employee, leave.employee_id)
     leave_type = db.get(LeaveType, leave.leave_type_id)
     if not employee or not leave_type:
@@ -367,7 +368,11 @@ def final_approve(
     leave.approved_by = user.id
     leave.final_approved_by = user.id
     leave.final_approved_at = now
+    leave.final_decided_by = user.id
+    leave.final_decided_at = now
     leave.decided_at = now
+    leave.rejected_by = None
+    leave.reject_reason = None
     log_action(db, user, "leave.final_approved", leave)
     return leave
 
@@ -375,13 +380,28 @@ def final_approve(
 def reject_leave(
     db: Session, leave: LeaveRequest, user: User, reason: str
 ) -> LeaveRequest:
-    if leave.status in DECIDED_STATUSES:
-        raise HTTPException(400, "This leave request is already decided")
+    if is_final_decided(leave):
+        raise HTTPException(400, "This leave request already has a final decision")
+    final_decider = is_admin(user) or can(user, "leave.final_approve")
+    if leave.status == "rejected" and not final_decider:
+        raise HTTPException(400, "This leave request is already rejected")
     if not reason or not reason.strip():
         raise HTTPException(400, "A rejection reason is required")
+    now = datetime.now()
     leave.status = "rejected"
     leave.rejected_by = user.id
     leave.reject_reason = reason.strip()
-    leave.decided_at = datetime.now()
-    log_action(db, user, "leave.rejected", leave, {"reason": reason.strip()})
+    leave.decided_at = now
+    if final_decider:
+        leave.final_decided_by = user.id
+        leave.final_decided_at = now
+        leave.approved_by = None
+        leave.final_approved_by = None
+        leave.final_approved_at = None
+        log_action(
+            db, user, "leave.final_rejected", leave,
+            {"reason": reason.strip()},
+        )
+    else:
+        log_action(db, user, "leave.rejected", leave, {"reason": reason.strip()})
     return leave

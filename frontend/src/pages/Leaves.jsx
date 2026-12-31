@@ -221,7 +221,7 @@ export default function Leaves() {
 
   return (
     <>
-      <PageHead title="Leave management" subtitle="Applications, manager approval, HR verification, admin final approval and yearly quotas"
+      <PageHead title="Leave management" subtitle="Applications, department manager approval, optional HR verification, Super Manager final decision and yearly quotas"
         actions={<button className="btn btn-primary" onClick={() => setModal(true)}><Plus size={15} /> Apply leave</button>} />
       <Notice type="error">{error}</Notice><Notice type="success">{notice}</Notice>
 
@@ -382,16 +382,20 @@ export default function Leaves() {
           { label: 'Status', render: (r) => <Badge status={r.status} /> },
           { label: 'Stages', render: (r) => <div className="muted" style={{ fontSize: 11 }}>
             {r.manager_approved_at ? 'Manager ✓ ' : 'Manager · '}
-            {r.hr_verified_at ? 'HR ✓ ' : 'HR · '}
-            {r.final_approved_at ? 'Admin ✓' : 'Admin ·'}
+            {r.hr_verified_at ? 'HR ✓ ' : 'HR (optional) · '}
+            {(r.final_decided_at || r.final_approved_at) ? 'Super Manager ✓' : 'Super Manager ·'}
           </div> },
-          { label: 'Actions', className: 'text-right', render: (r) => <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
-            {r.status === 'pending' && isManager && <button className="btn btn-success btn-sm" onClick={() => act(r, 'manager-approve')}>Manager approve</button>}
-            {(r.status === 'manager_approved' || r.status === 'pending') && isHR && !r.hr_verified_at && <button className="btn btn-outline btn-sm" onClick={() => act(r, 'verify')}><ShieldCheck size={13} /> Verify</button>}
-            {r.status === 'verified' && isFinal && <button className="btn btn-success btn-sm" onClick={() => act(r, 'final-approve')}>Final approve</button>}
-            {!['approved', 'rejected'].includes(r.status) && (isManager || isHR || isFinal) && <button className="btn btn-danger btn-sm btn-icon" title="Reject" onClick={() => act(r, 'reject')}><X size={14} /></button>}
-            {['approved', 'rejected'].includes(r.status) ? '—' : null}
-          </div> },
+          { label: 'Actions', className: 'text-right', render: (r) => {
+            const finalLocked = Boolean(r.final_decided_at || r.final_approved_at || r.status === 'approved')
+            return <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+              {!finalLocked && r.status === 'pending' && isManager && <button className="btn btn-success btn-sm" onClick={() => act(r, 'manager-approve')}>Manager approve</button>}
+              {!finalLocked && ['pending', 'manager_approved'].includes(r.status) && isHR && !r.hr_verified_at && <button className="btn btn-outline btn-sm" onClick={() => act(r, 'verify')}><ShieldCheck size={13} /> Verify (optional)</button>}
+              {!finalLocked && isFinal && <button className="btn btn-success btn-sm" onClick={() => act(r, 'final-approve')}>{r.status === 'rejected' ? 'Override & approve' : 'Final approve'}</button>}
+              {!finalLocked && isFinal && <button className="btn btn-danger btn-sm" title="Final reject" onClick={() => act(r, 'reject')}><X size={14} /> Final reject</button>}
+              {!finalLocked && !isFinal && ['pending', 'manager_approved', 'verified'].includes(r.status) && (isManager || isHR) && <button className="btn btn-danger btn-sm btn-icon" title="Reject" onClick={() => act(r, 'reject')}><X size={14} /></button>}
+              {finalLocked ? '—' : null}
+            </div>
+          } },
         ]} />
       </Card>
 

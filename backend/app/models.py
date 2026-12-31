@@ -481,6 +481,8 @@ class LeaveRequest(Base):
     verification_notes = Column(Text)
     final_approved_by = Column(Integer, ForeignKey("users.id"))
     final_approved_at = Column(DateTime)
+    final_decided_by = Column(Integer, ForeignKey("users.id"))
+    final_decided_at = Column(DateTime)
     rejected_by = Column(Integer, ForeignKey("users.id"))
     reject_reason = Column(Text)
     decided_at = Column(DateTime)

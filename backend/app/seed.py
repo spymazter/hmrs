@@ -12,17 +12,11 @@ from app.models import (
     AppSetting, Department, Designation, Device, Holiday, LeaveQuota,
     LeaveType, PayrollPeriod, PunchLog, Role, RoleGroup, Shift, User,
 )
-from app.rbac import role_permissions
+from app.rbac import ROLE_DESCRIPTIONS, role_permissions
 from app.services.attendance import recompute_records
 
 
-ROLE_DEFINITIONS = {
-    "Admin": "Full unrestricted access to every module",
-    "HR Manager": "Employees, shifts, attendance, reports and leave approvals",
-    "Payroll Officer": "Salary structures, payroll processing and salary slips",
-    "Manager": "Team attendance, reports and leave approvals",
-    "Employee": "Employee self-service portal",
-}
+ROLE_DEFINITIONS = ROLE_DESCRIPTIONS
 
 GROUP_DEFINITIONS = {
     "HR & Payroll Admin": ["HR Manager", "Payroll Officer"],

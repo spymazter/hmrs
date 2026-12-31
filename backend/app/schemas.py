@@ -576,6 +576,8 @@ class LeaveRequestOut(ORMBase, LeaveRequestBase):
     verification_notes: Optional[str] = None
     final_approved_by: Optional[int] = None
     final_approved_at: Optional[datetime] = None
+    final_decided_by: Optional[int] = None
+    final_decided_at: Optional[datetime] = None
     rejected_by: Optional[int] = None
     reject_reason: Optional[str] = None
     decided_at: Optional[datetime] = None

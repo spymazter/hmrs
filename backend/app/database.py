@@ -111,6 +111,8 @@ _COLUMN_MIGRATIONS = {
         "verification_notes": "TEXT",
         "final_approved_by": "INTEGER",
         "final_approved_at": "DATETIME",
+        "final_decided_by": "INTEGER",
+        "final_decided_at": "DATETIME",
         "rejected_by": "INTEGER",
         "reject_reason": "TEXT",
         "decided_at": "DATETIME",
@@ -612,18 +614,38 @@ def _backfill_letter_documents() -> None:
 def _sync_rbac_role_rules(target_engine=None) -> None:
     """Align built-in roles with the central RBAC rules and drop unknown codes."""
     from app.permissions import ALL_CODES
-    from app.rbac import ROLE_RULES
+    from app.rbac import ROLE_DESCRIPTIONS, ROLE_RULES
 
     target = target_engine or engine
     valid = set(ALL_CODES)
     rules = {name.strip().casefold(): list(codes) for name, codes in ROLE_RULES.items()}
     with target.begin() as connection:
         rows = connection.execute(text("SELECT id, name, permissions FROM roles")).fetchall()
+        existing = {(row.name or "").strip().casefold() for row in rows}
+        for name, codes in ROLE_RULES.items():
+            if name.strip().casefold() in existing:
+                continue
+            connection.execute(
+                text(
+                    "INSERT INTO roles (name, description, permissions, is_system, created_at) "
+                    "VALUES (:name, :description, :permissions, 1, datetime('now'))"
+                ),
+                {
+                    "name": name,
+                    "description": ROLE_DESCRIPTIONS.get(name, ""),
+                    "permissions": json.dumps(list(codes)),
+                },
+            )
+        rows = connection.execute(text("SELECT id, name, permissions FROM roles")).fetchall()
         for row in rows:
             key = (row.name or "").strip().casefold()
-            updated = list(dict.fromkeys(rules.get(key, json.loads(row.permissions or "[]"))))
+            try:
+                current = json.loads(row.permissions or "[]")
+            except (TypeError, ValueError):
+                current = []
+            updated = list(dict.fromkeys(rules.get(key, current)))
             updated = [code for code in updated if code in valid]
-            if updated != json.loads(row.permissions or "[]"):
+            if updated != current:
                 connection.execute(
                     text("UPDATE roles SET permissions = :permissions WHERE id = :id"),
                     {"permissions": json.dumps(updated), "id": row.id},

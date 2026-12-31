@@ -15,7 +15,8 @@ from app.models import (
 )
 from app.routers import leaves as leaves_router, master as master_router
 from app.schemas import (
-    LeaveQuotaIn, LeaveRequestCreate, LeaveVerifyIn, RestrictedHolidayIn,
+    LeaveQuotaIn, LeaveRejectIn, LeaveRequestCreate, LeaveVerifyIn,
+    RestrictedHolidayIn,
 )
 from app.services.leave_workflow import leave_balances
 from app.services.payroll import process_payroll
@@ -135,8 +136,81 @@ def test_stages_enforce_scope_and_hr_verification():
 
         own_leave = _apply(db, admin, report, casual, date(2026, 11, 5), date(2026, 11, 5))
         leaves_router.manager_approve_leave(own_leave.id, db, manager)
-        with pytest.raises(HTTPException, match="HR must verify"):
-            leaves_router.final_approve_leave(own_leave.id, db, admin)
+        # HR verification is optional: final approval can proceed without it.
+        final = leaves_router.final_approve_leave(own_leave.id, db, admin)
+        assert final.status == "approved"
+        assert final.final_decided_by == admin.id
+        assert final.final_decided_at is not None
+        # Final decision cannot be overridden by the departmental manager.
+        with pytest.raises(HTTPException) as exc:
+            leaves_router.reject_leave_request(
+                own_leave.id, LeaveRejectIn(reason="Try override"), db, manager,
+            )
+        assert exc.value.status_code == 400
+    finally:
+        db.close()
+
+
+def test_super_manager_direct_decision_override_and_final_lock():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        dept_role = _role(db, "Department Manager", [
+            "dashboard.view", "self.portal", "leave.view", "leave.manager_approve",
+        ])
+        super_role = _role(db, "Super Manager", [
+            "dashboard.view", "self.portal", "leave.view", "leave.final_approve",
+        ])
+        employee_role = _role(db, "Employee", ["self.portal", "leave.view", "leave.manage"])
+        general = db.query(Shift).filter(Shift.name == "General").first()
+        manager_emp = _employee(db, "MGR003", "9301", general)
+        super_emp = _employee(db, "SUP003", "9302", general)
+        report = _employee(db, "REP003", "9303", general, manager_emp)
+        manager = _user(db, "deptmgr", dept_role, manager_emp)
+        superuser = _user(db, "supermgr", super_role, super_emp)
+        report_user = _user(db, "rep3", employee_role, report)
+        casual = _leave_type(db, "CL")
+
+        # Super Manager can approve directly while still pending.
+        direct = _apply(db, report_user, report, casual, date(2026, 11, 10), date(2026, 11, 10))
+        approved = leaves_router.final_approve_leave(direct.id, db, superuser)
+        assert approved.status == "approved"
+        assert approved.final_decided_by == superuser.id
+        assert approved.manager_approved_at is None
+
+        # Departmental manager rejection can be overridden by Super Manager.
+        rejected = _apply(db, report_user, report, casual, date(2026, 11, 11), date(2026, 11, 11))
+        leaves_router.reject_leave_request(
+            rejected.id, LeaveRejectIn(reason="Team busy"), db, manager,
+        )
+        db.refresh(rejected)
+        assert rejected.status == "rejected"
+        assert rejected.final_decided_at is None
+        overridden = leaves_router.final_approve_leave(rejected.id, db, superuser)
+        assert overridden.status == "approved"
+        assert overridden.final_decided_by == superuser.id
+        assert overridden.reject_reason is None
+
+        # Super Manager final rejection is locked; departmental manager cannot approve/reject.
+        locked = _apply(db, report_user, report, casual, date(2026, 11, 12), date(2026, 11, 12))
+        leaves_router.manager_approve_leave(locked.id, db, manager)
+        leaves_router.reject_leave_request(
+            locked.id, LeaveRejectIn(reason="Final no"), db, superuser,
+        )
+        db.refresh(locked)
+        assert locked.status == "rejected"
+        assert locked.final_decided_by == superuser.id
+        with pytest.raises(HTTPException) as exc:
+            leaves_router.manager_approve_leave(locked.id, db, manager)
+        assert exc.value.status_code == 400
+        with pytest.raises(HTTPException) as exc:
+            leaves_router.reject_leave_request(
+                locked.id, LeaveRejectIn(reason="Override"), db, manager,
+            )
+        assert exc.value.status_code == 400
+        with pytest.raises(HTTPException) as exc:
+            leaves_router.final_approve_leave(locked.id, db, superuser)
+        assert exc.value.status_code == 400
     finally:
         db.close()
 
