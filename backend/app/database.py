@@ -67,6 +67,8 @@ _COLUMN_MIGRATIONS = {
         "bank_name": "VARCHAR(120)",
         "bank_account": "VARCHAR(50)",
         "bank_ifsc": "VARCHAR(20)",
+        "employment_type": "VARCHAR(30) DEFAULT 'Permanent'",
+        "contract_end_date": "DATE",
     },
     "letters": {
         "body_snapshot": "TEXT",
@@ -691,6 +693,12 @@ def run_migrations() -> None:
             connection.execute(text(
                 "UPDATE users SET profile_completed = 1 WHERE profile_completed IS NULL"
             ))
+
+    with engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE employees SET employment_type = 'Permanent' "
+            "WHERE employment_type IS NULL OR trim(employment_type) = ''"
+        ))
 
     _migrate_identity_reservations()
     _grant_document_permissions()

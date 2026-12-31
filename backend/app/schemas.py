@@ -299,6 +299,8 @@ class EmployeeBase(BaseModel):
     bank_account: Optional[str] = None
     bank_ifsc: Optional[str] = None
     date_of_joining: Optional[date] = None
+    employment_type: str = "Permanent"
+    contract_end_date: Optional[date] = None
     status: str = "active"
     device_user_id: Optional[str] = None
     department_id: Optional[int] = None
@@ -343,6 +345,8 @@ class EmployeeUpdate(BaseModel):
     bank_account: Optional[str] = None
     bank_ifsc: Optional[str] = None
     date_of_joining: Optional[date] = None
+    employment_type: Optional[str] = None
+    contract_end_date: Optional[date] = None
     status: Optional[str] = None
     device_user_id: Optional[str] = None
     department_id: Optional[int] = None

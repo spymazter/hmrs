@@ -25,6 +25,7 @@ EMPLOYEE_EXPORT_HEADERS = [
     "Address", "Date of Joining", "Status", "Department", "Designation", "Shift",
     "Shift Group", "Location", "Reporting Manager", "Created At",
     "Nominee Name", "Nominee Relationship",
+    "Employment Type", "Contract End Date",
 ]
 
 
@@ -56,6 +57,8 @@ def _employee_export_row(employee: Employee) -> dict:
         employee.created_at,
         employee.nominee_name,
         employee.nominee_relationship,
+        employee.employment_type or "Permanent",
+        employee.contract_end_date,
     ]
     return {
         header: _export_value(value)
@@ -276,9 +279,21 @@ def birthday_portal(
     }
 
 
+def _normalize_employment(employment_type, contract_end_date):
+    value = str(employment_type or "Permanent").strip().title()
+    if value not in ("Permanent", "Contract"):
+        raise HTTPException(400, "Employment type must be Permanent or Contract")
+    if value == "Contract" and not contract_end_date:
+        raise HTTPException(400, "Contract end date is required for contract employees")
+    return value, contract_end_date
+
+
 @router.post("", response_model=EmployeeOut, status_code=201)
 def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db), _=Depends(require("employee.create"))):
     data = payload.model_dump(exclude={"create_login", "login_password"})
+    data["employment_type"], data["contract_end_date"] = _normalize_employment(
+        data.get("employment_type"), data.get("contract_end_date"),
+    )
     if db.query(Employee).filter(Employee.employee_code == data["employee_code"]).first():
         raise HTTPException(400, "Employee code already exists")
     if data.get("device_user_id") and db.query(Employee).filter(Employee.device_user_id == data["device_user_id"]).first():
@@ -333,7 +348,15 @@ def update_employee(
     employee = db.query(Employee).get(employee_id)
     if not employee:
         raise HTTPException(404, "Employee not found")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if "employment_type" in changes or "contract_end_date" in changes:
+        next_type, next_end = _normalize_employment(
+            changes.get("employment_type", employee.employment_type),
+            changes.get("contract_end_date", employee.contract_end_date),
+        )
+        changes["employment_type"] = next_type
+        changes["contract_end_date"] = next_end
+    for key, value in changes.items():
         setattr(employee, key, value)
     try:
         db.commit()

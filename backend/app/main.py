@@ -12,6 +12,7 @@ from app.models import AuditLog, Device
 from app.routers import (
     access, advanced_reports, appraisals, attendance, audit, auth, circulars, dashboard, devices, employees,
     employee_documents, leaves, lunch_break, master, payroll, letters, reports, shift_groups, shifts, system,
+    notifications,
 )
 from app.seed import seed_database
 from app.services.audit import log_system_action
@@ -193,7 +194,7 @@ reports_advanced = APIRouter(prefix="/api/reports/advanced")
 reports_advanced.include_router(advanced_reports.router)
 
 for router in (
-    auth.router, dashboard.router, employees.router, employee_documents.router, circulars.router,
+    auth.router, dashboard.router, employees.router, employee_documents.router, circulars.router, notifications.router,
     master.router, shifts.router, shift_groups.router, lunch_break.router, devices.router,
     attendance.router, reports.router,
     leaves.router, payroll.router, letters.router, appraisals.router, access.router, audit.router, system.router,

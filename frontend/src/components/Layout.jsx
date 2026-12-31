@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3, BriefcaseBusiness, Building2, CakeSlice, CalendarCheck2, CalendarRange, ChevronDown, ClipboardList,
-  Coffee, DatabaseBackup, Eye, FileBarChart, FileText, Fingerprint, History, LayoutDashboard, LogOut, MapPin, Megaphone, Menu, ScrollText, ShieldCheck, Star, UserCircle2, Users, Wallet, X, KeyRound,
+  AlertTriangle, Bell, Coffee, DatabaseBackup, Eye, FileBarChart, FileText, Fingerprint, History, LayoutDashboard, LogOut, MapPin, Megaphone, Menu, ScrollText, ShieldCheck, Star, UserCircle2, Users, Wallet, X, KeyRound,
 } from 'lucide-react'
 import api, { errorMessage } from '../api'
 import { APP_BRAND, COPYRIGHT_NOTICE, INSTITUTION_NAME } from '../branding'
@@ -86,6 +86,10 @@ export default function Layout() {
   const [pw, setPw] = useState({ old_password: '', new_password: '' })
   const [pwError, setPwError] = useState('')
   const [pwDone, setPwDone] = useState('')
+  const [notifications, setNotifications] = useState([])
+  const [notifOpen, setNotifOpen] = useState(false)
+  const [dismissedNotice, setDismissedNotice] = useState('')
+  const notifRef = useRef(null)
 
   const needsOnboarding = Boolean(
     user?.employee_id && (!user.profile_completed || user.must_change_password),
@@ -101,6 +105,28 @@ export default function Layout() {
   const [onboardingBusy, setOnboardingBusy] = useState(false)
 
   const [title, subtitle] = TITLES[location.pathname] || [APP_BRAND, '']
+  const selfContractNotice = notifications.find((item) => item.is_self)
+
+  useEffect(() => {
+    if (!user?.id) return undefined
+    let active = true
+    const loadNotifications = () => {
+      api.get('/notifications')
+        .then((r) => { if (active) setNotifications(r.data.items || []) })
+        .catch(() => {})
+    }
+    loadNotifications()
+    const timer = setInterval(loadNotifications, 5 * 60 * 1000)
+    const closeOnOutside = (event) => {
+      if (notifRef.current && !notifRef.current.contains(event.target)) setNotifOpen(false)
+    }
+    document.addEventListener('mousedown', closeOnOutside)
+    return () => {
+      active = false
+      clearInterval(timer)
+      document.removeEventListener('mousedown', closeOnOutside)
+    }
+  }, [user?.id])
 
   useEffect(() => {
     if (!needsOnboarding) return
@@ -195,6 +221,51 @@ export default function Layout() {
               <div className="topbar-sub">{subtitle}</div>
             </div>
           </div>
+          <div className="topbar-actions">
+          <div className="notif-wrap" ref={notifRef}>
+            <button
+              type="button"
+              className="btn btn-outline btn-icon notif-btn"
+              onClick={() => setNotifOpen((open) => !open)}
+              aria-label={`Notifications${notifications.length ? ` (${notifications.length})` : ''}`}
+              aria-expanded={notifOpen}
+              title="Notifications"
+            >
+              <Bell size={17} />
+              {notifications.length > 0 && (
+                <span className="notif-badge">{notifications.length > 9 ? '9+' : notifications.length}</span>
+              )}
+            </button>
+            {notifOpen && (
+              <div className="notif-panel card" role="dialog" aria-label="Notifications">
+                <div className="notif-head">
+                  <strong>Notifications</strong>
+                  <span>{notifications.length}</span>
+                </div>
+                {notifications.length === 0 ? (
+                  <div className="notif-empty">No notifications right now.</div>
+                ) : (
+                  <div className="notif-list">
+                    {notifications.map((item) => (
+                      <div key={item.id} className={`notif-item ${item.severity || 'info'}`}>
+                        <span className="notif-icon"><AlertTriangle size={16} /></span>
+                        <div>
+                          <strong>{item.title}</strong>
+                          <p>{item.message}</p>
+                          <small>
+                            Contract end: {item.contract_end_date}
+                            {item.days_remaining < 0
+                              ? ` · ${Math.abs(item.days_remaining)} day(s) overdue`
+                              : ` · ${item.days_remaining} day(s) left`}
+                          </small>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <div className="user-chip" style={{ position: 'relative' }}>
             <div className="avatar">{(user?.full_name || user?.username || 'U').slice(0, 2).toUpperCase()}</div>
             <div className="user-meta">
@@ -218,8 +289,28 @@ export default function Layout() {
               </div>
             )}
           </div>
+          </div>
         </header>
-        <main className="content"><Outlet /></main>
+        <main className="content">
+          {selfContractNotice && dismissedNotice !== selfContractNotice.id && (
+            <div className={`contract-banner ${selfContractNotice.severity || 'warning'}`} role="alert">
+              <AlertTriangle size={18} aria-hidden="true" />
+              <div>
+                <strong>{selfContractNotice.title}</strong>
+                <span>{selfContractNotice.message}</span>
+              </div>
+              <button
+                type="button"
+                className="close-x"
+                aria-label="Dismiss contract notification"
+                onClick={() => setDismissedNotice(selfContractNotice.id)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          <Outlet />
+        </main>
       </div>
 
       <Modal

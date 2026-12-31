@@ -210,6 +210,8 @@ class Employee(Base):
     bank_account = Column(String(50))
     bank_ifsc = Column(String(20))
     date_of_joining = Column(Date)
+    employment_type = Column(String(30), default="Permanent")  # Permanent / Contract
+    contract_end_date = Column(Date)
     status = Column(String(30), default="active")  # active / inactive / left
     device_user_id = Column(String(50), unique=True, index=True)
     department_id = Column(Integer, ForeignKey("departments.id"))

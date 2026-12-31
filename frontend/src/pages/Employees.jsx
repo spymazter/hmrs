@@ -19,7 +19,7 @@ const HR_FIELDS = [
 
 const EMPTY = {
   employee_code: '', first_name: '', last_name: '', email: '', phone: '',
-  gender: '', date_of_birth: '', date_of_joining: todayStr(), status: 'active', device_user_id: '',
+  gender: '', date_of_birth: '', date_of_joining: todayStr(), employment_type: 'Permanent', contract_end_date: '', status: 'active', device_user_id: '',
   department_id: '', designation_id: '', shift_id: '', shift_group_id: '', location_id: '', manager_id: '',
   nominee_name: '', nominee_relationship: '',
   ctc: '', probation_months: '', confirmation_date: '', father_or_spouse_name: '',
@@ -116,7 +116,7 @@ export default function Employees() {
   const openNew = () => { setEditing(null); setForm(EMPTY); setModal(true) }
   const openEdit = (row) => {
     setEditing(row.id)
-    setForm({ ...EMPTY, ...row, department_id: row.department_id || '', designation_id: row.designation_id || '', shift_id: row.shift_id || '', shift_group_id: row.shift_group_id || '', location_id: row.location_id || '', manager_id: row.manager_id || '', date_of_joining: row.date_of_joining || '' })
+    setForm({ ...EMPTY, ...row, employment_type: row.employment_type || 'Permanent', contract_end_date: row.contract_end_date || '', department_id: row.department_id || '', designation_id: row.designation_id || '', shift_id: row.shift_id || '', shift_group_id: row.shift_group_id || '', location_id: row.location_id || '', manager_id: row.manager_id || '', date_of_joining: row.date_of_joining || '' })
     setModal(true)
   }
 
@@ -127,7 +127,8 @@ export default function Employees() {
       if (!canHrFields) HR_FIELDS.forEach((key) => { delete payload[key] })
       ;['department_id', 'designation_id', 'shift_id', 'shift_group_id', 'location_id', 'manager_id'].forEach((k) => { if (payload[k] === '') payload[k] = null })
       ;['ctc', 'probation_months'].forEach((k) => { payload[k] = payload[k] === '' ? null : Number(payload[k]) })
-      ;['date_of_joining', 'date_of_birth', 'confirmation_date'].forEach((k) => { if (!payload[k]) payload[k] = null })
+      ;['date_of_joining', 'date_of_birth', 'confirmation_date', 'contract_end_date'].forEach((k) => { if (!payload[k]) payload[k] = null })
+      if (payload.employment_type !== 'Contract') payload.contract_end_date = null
       if (editing) {
         delete payload.create_login
         delete payload.login_password
@@ -155,7 +156,7 @@ export default function Employees() {
     { label: 'Designation', sortKey: 'designation_name', render: (r) => r.designation_name || '—' },
     { label: 'Shift', render: (r) => <><span>{r.shift_name || '—'}</span><span className="sub">{r.shift_group_name || 'No group'}</span></> },
     { label: 'Device UID', sortKey: 'device_user_id', render: (r) => <span className="mono">{r.device_user_id || '—'}</span> },
-    { label: 'Status', render: (r) => <Badge status={r.status} /> },
+    { label: 'Status', render: (r) => <><Badge status={r.status} />{r.employment_type === 'Contract' && <span className="sub">Contract · {r.contract_end_date || '—'}</span>}</> },
     ...(has('employee.edit', 'employee.delete') ? [{ label: 'Actions', className: 'text-right', render: (r) => (
       <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
         {has('employee.edit') && <button className="btn btn-outline btn-sm btn-icon" onClick={() => openEdit(r)} title="Edit"><Pencil size={14} /></button>}
@@ -240,6 +241,19 @@ export default function Employees() {
               <Field label="Bank account number"><input value={form.bank_account || ''} onChange={(e) => setForm({ ...form, bank_account: e.target.value })} placeholder="—" /></Field>
               <Field label="Bank IFSC"><input value={form.bank_ifsc || ''} onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value })} placeholder="—" /></Field>
             </>
+          )}
+          <Field label="Employment type">
+            <SearchableSelect
+              value={form.employment_type || 'Permanent'}
+              onChange={(v) => setForm({ ...form, employment_type: v, ...(v === 'Permanent' ? { contract_end_date: '' } : {}) })}
+              options={[{ value: 'Permanent', label: 'Permanent' }, { value: 'Contract', label: 'Contract' }]}
+              clearable={false}
+            />
+          </Field>
+          {form.employment_type === 'Contract' && (
+            <Field label="Contract end date" hint="Required — used for renewal notifications">
+              <input type="date" value={form.contract_end_date || ''} onChange={(e) => setForm({ ...form, contract_end_date: e.target.value })} required />
+            </Field>
           )}
           <Field label="Status"><SearchableSelect value={form.status} onChange={(v) => setForm({ ...form, status: v })} options={STATUS_OPTIONS} clearable={false} /></Field>
           {!editing && (

@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     TLS_RENEW_BEFORE_DAYS: int = 30
     TLS_RENEW_CHECK_HOURS: int = 12
 
+    # Contract employees receive renewal notifications this many days before expiry.
+    CONTRACT_RENEWAL_NOTICE_DAYS: int = 60
+
     # First-login security: new accounts must complete onboarding and set a new
     # password before using the app. Set FORCE_NEW_USER_PASSWORD_RESET=false only
     # as a temporary override for bulk onboarding/testing.
