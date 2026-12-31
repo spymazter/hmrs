@@ -14,7 +14,7 @@ VALID_PERMISSIONS = frozenset(ALL_CODES)
 # Single source of truth for built-in role permissions (also used by seeding).
 ROLE_DESCRIPTIONS: dict[str, str] = {
     "Admin": "Full unrestricted access to every module",
-    "HR Manager": "Employees, shifts, attendance, reports and leave approvals",
+    "HR Manager": "Upload employee documents and view basic employee details",
     "Payroll Officer": "Salary structures, payroll processing and salary slips",
     "Manager": "Team attendance, reports and leave approvals",
     "Department Manager": "Approve or reject leave requests for assigned team members",
@@ -25,14 +25,8 @@ ROLE_DESCRIPTIONS: dict[str, str] = {
 ROLE_RULES: dict[str, list[str]] = {
     "Admin": list(ALL_CODES),
     "HR Manager": [
-        "dashboard.view", "employee.view", "employee.create", "employee.edit",
-        "document.view", "document.manage", "document.hr", "circular.manage",
-        "letter.view", "letter.manage", "letter.approve",
-        "appraisal.self", "appraisal.manage", "appraisal.final",
-        "shift.view", "shift.manage", "attendance.view", "attendance.manage",
-        "device.view", "report.view", "report.export", "leave.view",
-        "leave.manage", "leave.approve", "leave.verify", "leave.quota.manage",
-        "access.view", "self.portal",
+        "dashboard.view", "employee.view", "document.view", "document.manage",
+        "document.hr",
     ],
     "Payroll Officer": [
         "payroll.view", "payroll.manage", "payslip.view", "payslip.pdf",

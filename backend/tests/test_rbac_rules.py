@@ -60,6 +60,41 @@ def test_payroll_officer_role_only_has_payroll_and_slip_permissions():
         db.close()
 
 
+def test_hr_manager_role_is_limited_to_documents_and_basic_employee_view():
+    expected = {
+        "dashboard.view", "employee.view", "document.view", "document.manage",
+        "document.hr",
+    }
+    assert set(ROLE_RULES["HR Manager"]) == expected
+
+    _, Session = sample_db()
+    db = Session()
+    try:
+        role = _role(db, "HR Manager", ROLE_RULES["HR Manager"], is_system=True)
+        hr_user = _user(db, "hr-only", roles=[role])
+        assert effective_permissions(hr_user) == expected
+        assert not is_admin(hr_user)
+        assert is_hr(hr_user)
+
+        from app.auth import require
+        for allowed in ("dashboard.view", "employee.view", "document.view", "document.manage"):
+            gate = require(allowed)
+            assert gate(hr_user) is hr_user
+        for blocked in (
+            "employee.create", "employee.edit", "attendance.view", "attendance.manage",
+            "report.view", "report.export", "leave.view", "leave.approve",
+            "leave.verify", "leave.quota.manage", "shift.view", "shift.manage",
+            "access.view", "access.manage", "payroll.view", "circular.manage",
+            "letter.view", "letter.manage", "appraisal.manage", "self.portal",
+        ):
+            gate = require(blocked)
+            with pytest.raises(HTTPException) as exc:
+                gate(hr_user)
+            assert exc.value.status_code == 403
+    finally:
+        db.close()
+
+
 def test_builtin_role_rules_only_grant_admin_to_admin_role():
     assert set(ROLE_RULES["Admin"]) == set(ALL_CODES)
     for name, codes in ROLE_RULES.items():

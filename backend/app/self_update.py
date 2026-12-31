@@ -109,8 +109,11 @@ def _health_check(client: DockerClient, container_id: str) -> tuple[bool, str]:
             "Tty": False,
             "Cmd": [
                 "python", "-c",
-                "import urllib.request; "
-                "urllib.request.urlopen('http://127.0.0.1/api/health', timeout=3)",
+                "import ssl, urllib.request; "
+                "ctx = ssl._create_unverified_context(); "
+                "urllib.request.urlopen("
+                "'http://127.0.0.1/api/health', timeout=3, context=ctx"
+                ")",
             ],
         })
         exec_id = created["Id"]

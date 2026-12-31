@@ -177,7 +177,7 @@ def export_employees(
     status: str | None = None,
     file_format: str = Query("xlsx", alias="format", pattern="^(xlsx|csv)$"),
     db: Session = Depends(get_db),
-    _user: User = Depends(require("employee.view")),
+    _user: User = Depends(require("report.export")),
 ):
     """Download every employee matching the current Employee-page filters."""
     employees = _filtered_employees(db, search, department_id, status).order_by(Employee.employee_code).all()

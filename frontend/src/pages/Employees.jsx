@@ -171,9 +171,11 @@ export default function Employees() {
         subtitle="Employee master, enrollment IDs and reporting lines"
         actions={
           <>
-            <button className="btn btn-outline" onClick={downloadEmployees} disabled={exporting}>
-              <Download size={16} /> {exporting ? 'Exporting…' : 'Export'}
-            </button>
+            {has('report.export') && (
+              <button className="btn btn-outline" onClick={downloadEmployees} disabled={exporting}>
+                <Download size={16} /> {exporting ? 'Exporting…' : 'Export'}
+              </button>
+            )}
             {has('employee.create') && <button className="btn btn-primary" onClick={openNew}><Plus size={16} /> Add employee</button>}
           </>
         }
