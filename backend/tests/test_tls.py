@@ -69,6 +69,9 @@ def test_render_nginx_config_http_and_https(monkeypatch, tmp_path):
     assert "return 301 https://$host$request_uri;" not in http_config
     assert "/.well-known/acme-challenge/" in http_config
     assert "proxy_pass http://127.0.0.1:8000;" in http_config
+    assert "location = /hrms-android.apk" in http_config
+    assert "application/vnd.android.package-archive" in http_config
+    assert "alias /app/downloads/hrms-android.apk;" in http_config
 
     https_config = tls.render_nginx_config("hrms.example.com", True)
     assert "listen 80;" in https_config
@@ -79,6 +82,8 @@ def test_render_nginx_config_http_and_https(monkeypatch, tmp_path):
     assert "/letsencrypt/live/hrms.example.com/fullchain.pem" in https_config
     assert "/.well-known/acme-challenge/" in https_config
     assert "proxy_set_header X-Forwarded-Proto https;" in https_config
+    assert "location = /hrms-android.apk" in https_config
+    assert "location = /downloads/hrms-android.apk" in https_config
 
 
 def test_request_and_renew_certificate(monkeypatch, tmp_path):

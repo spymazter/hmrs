@@ -249,6 +249,8 @@ with Android cookie persistence, file-chooser support for document uploads and
 native downloads of generated PDFs/slips/documents.
 
 - APK output: `android/dist/hrms-android.apk`
+- Direct server download: `https://app.hrms.viio.org/hrms-android.apk`
+- The latest APK is copied to `deploy/android/hrms-android.apk` and included in the Docker image (served by nginx).
 - Build (requires Android SDK platform 31 + build-tools 31.0.0 and JDK 16):
 
 ```bash

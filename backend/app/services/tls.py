@@ -194,6 +194,22 @@ def _api_locations(scheme: str) -> str:
         proxy_read_timeout 600s;
     }}
 
+    location = /hrms-android.apk {{
+        alias /app/downloads/hrms-android.apk;
+        types {{ application/vnd.android.package-archive apk; }}
+        default_type application/vnd.android.package-archive;
+        add_header Content-Disposition 'attachment; filename="hrms-android.apk"' always;
+        add_header Cache-Control "no-cache" always;
+    }}
+
+    location = /downloads/hrms-android.apk {{
+        alias /app/downloads/hrms-android.apk;
+        types {{ application/vnd.android.package-archive apk; }}
+        default_type application/vnd.android.package-archive;
+        add_header Content-Disposition 'attachment; filename="hrms-android.apk"' always;
+        add_header Cache-Control "no-cache" always;
+    }}
+
     location / {{
         try_files $uri $uri/ /index.html;
     }}"""

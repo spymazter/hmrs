@@ -70,3 +70,8 @@ fi
 
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_DIR/$APK_NAME"
 ls -lh "$OUT_DIR/$APK_NAME"
+
+DEPLOY_DIR="$(cd "$SCRIPT_DIR/.." && pwd)/deploy/android"
+mkdir -p "$DEPLOY_DIR"
+cp "$OUT_DIR/$APK_NAME" "$DEPLOY_DIR/$APK_NAME"
+echo "Copied APK for server distribution to $DEPLOY_DIR/$APK_NAME"
