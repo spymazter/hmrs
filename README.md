@@ -239,3 +239,29 @@ docker compose exec hrms python -m cli.advanced_reports --list-reports
 - Daily, weekly and monthly reports list **all employees in the selected department**, including those with no punches in that period, and show status breakdown charts, top-hours charts, department comparisons and KPI statistics. Export to CSV or a PDF report (with tables and charts) from the Reports page: `GET /api/reports/pdf?type=monthly&year=2026&month=8&department_id=25`.
 - Attendance/punch history is retained for at least **365 days** (`LOG_RETENTION_DAYS`) and is never purged by normal sync/recompute flows. `GET /api/system/log-coverage` reports the stored date range and counts; the Reports page displays this coverage banner. The device currently supplies history from May 2026 onward.
 - For production: set a strong `SECRET_KEY`, put the app behind TLS, and consider PostgreSQL by changing `DATABASE_URL`.
+
+## Android app
+
+A native Android WebView wrapper is available in `android/`. It loads the full
+HRMS web application at `https://app.hrms.viio.org` (all roles and features,
+including employee self-service, document uploads, leave, payroll and reports),
+with Android cookie persistence, file-chooser support for document uploads and
+native downloads of generated PDFs/slips/documents.
+
+- APK output: `android/dist/hrms-android.apk`
+- Build (requires Android SDK platform 31 + build-tools 31.0.0 and JDK 16):
+
+```bash
+./android/build.sh
+```
+
+- Install on a connected device/emulator:
+
+```bash
+adb install -r android/dist/hrms-android.apk
+```
+
+The signing keystore is kept locally at `android/keystore/hrms-release.jks`
+(ignored by Git). Keep it safe: future APK updates must be signed with the
+same keystore to upgrade an existing installation.
+
