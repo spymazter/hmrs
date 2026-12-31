@@ -154,6 +154,26 @@ def update_my_profile(
     return employee
 
 
+EMPLOYEE_SENSITIVE_FIELDS = (
+    "ctc", "probation_months", "confirmation_date", "father_or_spouse_name",
+    "pan_number", "aadhaar_number", "pf_number", "esi_number", "uan",
+    "bank_name", "bank_account", "bank_ifsc",
+)
+
+
+def _can_view_sensitive_employee_fields(user: User) -> bool:
+    """Salary/statutory/bank fields are limited to HR-letter administrators."""
+    return can(user, "letter.manage") or can(user, "employee.edit")
+
+
+def _serialize_employee(employee: Employee, include_sensitive: bool) -> dict:
+    data = EmployeeOut.model_validate(employee).model_dump()
+    if not include_sensitive:
+        for field in EMPLOYEE_SENSITIVE_FIELDS:
+            data[field] = None
+    return data
+
+
 @router.get("", response_model=EmployeeListOut)
 def list_employees(
     search: str = "",
@@ -167,7 +187,15 @@ def list_employees(
     query = _filtered_employees(db, search, department_id, status)
     total = query.count()
     items = query.order_by(Employee.employee_code).offset(skip).limit(min(limit, 500)).all()
-    return {"items": items, "total": total}
+    can_view_sensitive = _can_view_sensitive_employee_fields(user)
+    own_id = user.employee_id
+    return {
+        "items": [
+            _serialize_employee(item, can_view_sensitive or item.id == own_id)
+            for item in items
+        ],
+        "total": total,
+    }
 
 
 @router.get("/export")
@@ -290,7 +318,11 @@ def get_employee(employee_id: int, db: Session = Depends(get_db), user: User = D
         raise HTTPException(404, "Employee not found")
     if not can(user, "employee.view") and user.employee_id != employee_id:
         raise HTTPException(403, "You can only view your own profile")
-    return employee
+    include_sensitive = (
+        user.employee_id == employee.id
+        or _can_view_sensitive_employee_fields(user)
+    )
+    return _serialize_employee(employee, include_sensitive)
 
 
 @router.put("/{employee_id}", response_model=EmployeeOut)
