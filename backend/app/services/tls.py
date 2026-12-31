@@ -17,6 +17,8 @@ from app.config import settings
 from app.models import AuditLog
 
 _dns_thread: threading.Thread | None = None
+_renewal_thread: threading.Thread | None = None
+_renewal_lock = threading.Lock()
 _pending_lock = threading.RLock()
 
 DOMAIN_RE = re.compile(
@@ -27,6 +29,8 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 NGINX_BIN = "/usr/sbin/nginx"
 NGINX_CONFIG_PATH = Path("/etc/nginx/conf.d/default.conf")
 CERTBOT_BIN = "certbot"
+LEGO_BIN = "lego"
+SUPERVISORCTL_BIN = "supervisorctl"
 PRODUCTION_ACME_SERVER = "https://acme-v02.api.letsencrypt.org/directory"
 STAGING_ACME_SERVER = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
@@ -68,6 +72,37 @@ def cert_exists(domain: str) -> bool:
         return False
     fullchain, privkey = certificate_paths(domain)
     return fullchain.is_file() and privkey.is_file()
+
+
+def lego_dir() -> Path:
+    return tls_dir() / "lego"
+
+
+def lego_available() -> bool:
+    return bool(shutil.which(LEGO_BIN))
+
+
+def _auto_renew_file() -> Path:
+    return tls_dir() / "auto-renew.json"
+
+
+def load_auto_renew() -> dict | None:
+    try:
+        data = json.loads(_auto_renew_file().read_text())
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _write_auto_renew(**fields) -> None:
+    directory = tls_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    data = load_auto_renew() or {}
+    data.update(fields)
+    data["updated_at"] = datetime.now().isoformat(timespec="seconds")
+    temp = _auto_renew_file().with_suffix(".tmp")
+    temp.write_text(json.dumps(data, indent=2))
+    os.replace(temp, _auto_renew_file())
 
 
 def load_state() -> dict:
@@ -323,12 +358,17 @@ def _pending_status() -> dict | None:
     if not pending:
         return None
     state = str(pending.get("status") or "")
-    active = state in ("starting", "waiting_dns", "verifying")
-    if active and (_dns_thread is None or not _dns_thread.is_alive()):
+    active = state in ("starting", "waiting_dns", "verifying", "renewing")
+    worker_alive = (
+        (_dns_thread is not None and _dns_thread.is_alive())
+        or (_renewal_thread is not None and _renewal_thread.is_alive())
+        or _renewal_lock.locked()
+    )
+    if active and not worker_alive:
         pending["status"] = "error"
         pending["message"] = (
             pending.get("message")
-            or "DNS validation process stopped unexpectedly. Start a new request."
+            or "Certificate process stopped unexpectedly. Start a new request."
         )
         state = "error"
     if state in ("starting", "waiting_dns") and _challenge_file().is_file():
@@ -355,6 +395,12 @@ def tls_status() -> dict:
         "certificate": cert,
         "pending": _pending_status(),
         "certbot_available": bool(shutil.which(CERTBOT_BIN)),
+        "auto_renewal": {
+            "available": lego_available(),
+            "renew_before_days": settings.TLS_RENEW_BEFORE_DAYS,
+            "check_interval_hours": settings.TLS_RENEW_CHECK_HOURS,
+            "last": load_auto_renew(),
+        },
         "http_port": 80,
         "https_port": 443,
         "https_url": f"https://{domain}" if domain else None,
@@ -571,11 +617,208 @@ def request_certificate(db, admin, domain: str, email: str, staging: bool = Fals
     return tls_status()
 
 
+def _run_lego(domain: str, email: str, staging: bool, force_renew: bool) -> str:
+    binary = shutil.which(LEGO_BIN)
+    if not binary:
+        raise RuntimeError("lego is not installed in this container image")
+    path = lego_dir()
+    path.mkdir(parents=True, exist_ok=True)
+    server = STAGING_ACME_SERVER if staging else PRODUCTION_ACME_SERVER
+    base = [
+        binary, "--accept-tos", "--email", email, "--domains", domain,
+        "--path", str(path), "--tls", "--tls.port", ":443",
+        "--server", server,
+    ]
+    lego_cert = path / "certificates" / f"{domain}.crt"
+    if lego_cert.is_file():
+        days = "365" if force_renew else str(max(1, settings.TLS_RENEW_BEFORE_DAYS))
+        args = base + ["renew", "--days", days, "--no-random-sleep"]
+    else:
+        args = base + ["run"]
+    result = subprocess.run(args, capture_output=True, text=True, timeout=300, check=False)
+    output = "\n".join(
+        part.strip() for part in (result.stdout, result.stderr) if part and part.strip()
+    )
+    if result.returncode != 0:
+        raise RuntimeError(output[-1500:] or f"lego exited with {result.returncode}")
+    return output
+
+
+def _stop_nginx() -> None:
+    result = subprocess.run(
+        [SUPERVISORCTL_BIN, "stop", "nginx"],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stdout or result.stderr or "could not stop nginx").strip()
+        raise RuntimeError(f"Could not stop nginx for TLS-ALPN validation: {detail[:500]}")
+
+
+def _start_nginx() -> None:
+    result = subprocess.run(
+        [SUPERVISORCTL_BIN, "start", "nginx"],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    if result.returncode != 0:
+        detail = (result.stdout or result.stderr or "could not start nginx").strip()
+        raise RuntimeError(f"Could not restart nginx after TLS validation: {detail[:500]}")
+
+
+def _install_lego_certificate(domain: str) -> None:
+    source_cert = lego_dir() / "certificates" / f"{domain}.crt"
+    source_key = lego_dir() / "certificates" / f"{domain}.key"
+    if not source_cert.is_file() or not source_key.is_file():
+        raise RuntimeError("lego completed but certificate files were not found")
+    fullchain, privkey = certificate_paths(domain)
+    fullchain.parent.mkdir(parents=True, exist_ok=True)
+    stamp = time.time_ns()
+    cert_tmp = fullchain.with_name(f".{fullchain.name}.{stamp}.tmp")
+    key_tmp = privkey.with_name(f".{privkey.name}.{stamp}.tmp")
+    shutil.copy2(source_cert, cert_tmp)
+    shutil.copy2(source_key, key_tmp)
+    os.chmod(key_tmp, 0o600)
+    os.replace(cert_tmp, fullchain)
+    os.replace(key_tmp, privkey)
+
+
+def _run_lego_renewal(admin_id: int | None, force_renew: bool = False) -> dict:
+    global _renewal_thread
+    state = load_state()
+    domain = state.get("domain") or ""
+    if not state.get("enabled") or not domain:
+        raise ValueError("No HTTPS certificate is configured yet")
+    if not lego_available():
+        raise RuntimeError("lego is not installed; automatic TLS renewal is unavailable")
+    if not _renewal_lock.acquire(blocking=False):
+        return {"status": "busy", "message": "Certificate renewal is already in progress"}
+    nginx_stopped = False
+    error: Exception | None = None
+    output = ""
+    audit_action = "system.tls.auto_renew" if admin_id is None else "system.tls.renew"
+    try:
+        _write_pending(
+            status="renewing", method="tls-alpn-01", domain=domain,
+            email=state.get("email") or "", staging=bool(state.get("staging")),
+            record_name=None, record_value=None,
+            message="Renewing certificate automatically using TLS-ALPN-01…",
+        )
+        _stop_nginx()
+        nginx_stopped = True
+        output = _run_lego(
+            domain, state.get("email") or "", bool(state.get("staging")), force_renew,
+        )
+        _install_lego_certificate(domain)
+        new_state = load_state()
+        new_state.update({
+            "domain": domain,
+            "email": state.get("email") or new_state.get("email") or "",
+            "staging": bool(state.get("staging")),
+            "enabled": True,
+            "method": "tls-alpn",
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+        })
+        save_state(new_state)
+        write_nginx_config(domain, True)
+    except Exception as exc:
+        error = exc
+    finally:
+        if nginx_stopped:
+            try:
+                _start_nginx()
+            except Exception as exc:
+                if error is None:
+                    error = exc
+        _renewal_thread = None
+    try:
+        if error is not None:
+            message = str(error)[-1500:]
+            _write_pending(status="error", message=message)
+            _write_auto_renew(status="error", message=message, domain=domain)
+            _record_audit(admin_id, f"{audit_action}.failed", {
+                "domain": domain, "error": message[-800:],
+            })
+            raise error
+        info = certificate_info(domain) or {}
+        days = info.get("days_remaining")
+        message = f"Certificate renewed for {domain} via TLS-ALPN-01."
+        _write_pending(status="success", message=message)
+        _write_auto_renew(
+            status="success", message=message, domain=domain,
+            days_remaining=days,
+        )
+        _record_audit(admin_id, audit_action, {
+            "domain": domain, "method": "tls-alpn-01",
+            "days_remaining": days, "message": output[-500:],
+        })
+        return tls_status()
+    finally:
+        if _renewal_lock.locked():
+            try:
+                _renewal_lock.release()
+            except RuntimeError:
+                pass
+
+
+def _lego_renewal_worker(admin_id: int | None, force_renew: bool) -> None:
+    try:
+        _run_lego_renewal(admin_id, force_renew=force_renew)
+    except Exception:
+        # _run_lego_renewal has already recorded the pending error and audit log.
+        pass
+
+
+def auto_renew_tls_if_due() -> dict:
+    """Scheduler entry point: renew automatically when the certificate nears expiry."""
+    state = load_state()
+    domain = state.get("domain") or ""
+    if not state.get("enabled") or not domain:
+        return {"status": "skipped", "message": "No HTTPS certificate configured"}
+    info = certificate_info(domain) or {}
+    days = info.get("days_remaining")
+    if days is not None and days > settings.TLS_RENEW_BEFORE_DAYS:
+        _write_auto_renew(
+            status="ok",
+            message=f"Certificate valid; no renewal needed ({days} days remaining).",
+            domain=domain,
+            days_remaining=days,
+        )
+        return {"status": "not_due", "days_remaining": days}
+    if not lego_available():
+        message = "lego is not installed; automatic TLS renewal is unavailable"
+        _write_auto_renew(status="error", message=message, domain=domain, days_remaining=days)
+        _record_audit(None, "system.tls.auto_renew.failed", {"domain": domain, "error": message})
+        return {"status": "error", "message": message, "days_remaining": days}
+    if _renewal_thread is not None and _renewal_thread.is_alive():
+        return {"status": "busy", "message": "Certificate renewal is already in progress"}
+    return _run_lego_renewal(None, force_renew=False)
+
+
 def renew_certificate(db, admin) -> dict:
     state = load_state()
     domain = state.get("domain") or ""
     if not state.get("enabled") or not domain:
         raise ValueError("No HTTPS certificate is configured yet")
+    if lego_available():
+        global _renewal_thread
+        if _renewal_lock.locked() or (
+            _renewal_thread is not None and _renewal_thread.is_alive()
+        ):
+            raise ValueError("A certificate renewal is already in progress")
+        if _dns_thread is not None and _dns_thread.is_alive():
+            raise ValueError("A DNS verification request is already in progress")
+        _write_pending(
+            status="renewing", method="tls-alpn-01", domain=domain,
+            email=state.get("email") or "", staging=bool(state.get("staging")),
+            record_name=None, record_value=None,
+            message="Renewing certificate using TLS-ALPN-01…",
+        )
+        _renewal_thread = threading.Thread(
+            target=_lego_renewal_worker,
+            args=(admin.id, True),
+            daemon=True,
+        )
+        _renewal_thread.start()
+        return tls_status()
     if state.get("method") == "dns":
         return start_dns_request(
             db, admin, domain, state.get("email") or "",

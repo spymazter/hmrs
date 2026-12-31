@@ -92,7 +92,8 @@ export default function SystemAdmin() {
     try {
       const r = await api.post('/system/tls/renew')
       setTls(r.data)
-      if (r.data?.pending) setNotice('DNS-01 renewal started — add the new TXT record shown below.')
+      if (r.data?.pending?.status === 'renewing') setNotice('Certificate renewal started automatically using TLS-ALPN-01…')
+      else if (r.data?.pending?.status === 'waiting_dns') setNotice('DNS renewal started — add the new TXT record shown below.')
       else setNotice('Certificate renewal completed')
     } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
   }
@@ -117,7 +118,7 @@ export default function SystemAdmin() {
 
   useEffect(() => {
     const status = tls?.pending?.status
-    if (!status || !['starting', 'waiting_dns', 'verifying'].includes(status)) return undefined
+    if (!status || !['starting', 'waiting_dns', 'verifying', 'renewing'].includes(status)) return undefined
     const timer = setInterval(() => { loadTls() }, 2500)
     return () => clearInterval(timer)
   }, [tls?.pending?.status, loadTls])
@@ -133,7 +134,7 @@ export default function SystemAdmin() {
     setBusy('backup'); setError(''); setNotice('')
     try {
       const r = await api.post('/system/backups')
-      setNotice(`Database backup created: ${r.data.filename} (${mb(r.data.size_bytes)})`)
+      setNotice(`Backup created: ${r.data.filename} (${mb(r.data.size_bytes)}) · includes uploaded documents & PDFs`)
       load(true)
     } catch (err) { setError(errorMessage(err)) } finally { setBusy('') }
   }
@@ -161,7 +162,7 @@ export default function SystemAdmin() {
   }
 
   const reloadAfterRestore = (data) => {
-    setNotice(`Restored ${data.restored}. Safety backup: ${data.safety_backup}. Backend is restarting…`)
+    setNotice(`Restored ${data.restored}${data.documents_restored ? ` (${data.documents_restored} document files)` : ''}. Safety backup: ${data.safety_backup}. Backend is restarting…`)
     let tries = 0
     const poll = async () => {
       tries += 1
@@ -268,7 +269,7 @@ export default function SystemAdmin() {
   const services = stats?.services || []
   const runningCount = services.filter((s) => s.status === 'RUNNING').length
   const tlsPendingActive = Boolean(
-    tls?.pending && ['starting', 'waiting_dns', 'verifying'].includes(tls.pending.status),
+    tls?.pending && ['starting', 'waiting_dns', 'verifying', 'renewing'].includes(tls.pending.status),
   )
 
   return (
@@ -335,7 +336,7 @@ export default function SystemAdmin() {
         </>}
       </Card>
 
-      <Card title="Database & backups" subtitle="Consistent online SQLite snapshots including WAL data · restore a server backup or choose a local .db file"
+      <Card title="Database & backups" subtitle="Consistent online backups of the SQLite database, uploaded documents and generated PDFs · restore a server archive or legacy .db file"
         actions={<div className="row-actions">
           <button className="btn btn-outline btn-sm" onClick={() => fileRestoreRef.current?.click()} disabled={!!busy}>
             <Upload size={14} /> Restore from file
@@ -344,7 +345,7 @@ export default function SystemAdmin() {
             <Database size={14} /> {busy === 'backup' ? 'Creating…' : 'Take backup'}
           </button>
         </div>}>
-        <input ref={fileRestoreRef} type="file" accept=".db,.sqlite,.sqlite3,.bak" style={{ display: 'none' }} onChange={chooseLocalRestore} />
+        <input ref={fileRestoreRef} type="file" accept=".zip,.db,.sqlite,.sqlite3,.bak" style={{ display: 'none' }} onChange={chooseLocalRestore} />
         {db && <div className="kv-grid" style={{ marginBottom: 14 }}>
           <div><span>Engine</span><strong>SQLite {stats.sqlite_version}</strong></div>
           <div><span>Database file</span><strong>{db.path}</strong></div>
@@ -378,18 +379,25 @@ export default function SystemAdmin() {
             <div><span>Expires</span><strong>{tls.certificate?.not_after || '—'}{tls.certificate?.days_remaining != null ? ` (${tls.certificate.days_remaining} days)` : ''}</strong></div>
             <div><span>Issuer</span><strong>{tls.certificate?.issuer || '—'}</strong></div>
             <div><span>Ports</span><strong>HTTP {tls.http_port} · HTTPS {tls.https_port}</strong></div>
+            <div><span>Auto renewal</span><strong>{tls.auto_renewal?.available ? `Scheduled · every ${tls.auto_renewal.check_interval_hours}h` : 'Unavailable'}</strong></div>
+            <div><span>Renew before expiry</span><strong>{tls.auto_renewal?.renew_before_days ?? '—'} days</strong></div>
+            <div><span>Last auto renewal check</span><strong>{tls.auto_renewal?.last?.updated_at ? `${tls.auto_renewal.last.updated_at.replace('T', ' ')} · ${tls.auto_renewal.last.message || tls.auto_renewal.last.status}` : 'Pending first check'}</strong></div>
           </div>
           {tls.enabled && tls.https_url && <Notice type="success">HTTPS is active: <a href={tls.https_url} target="_blank" rel="noreferrer">{tls.https_url}</a></Notice>}
           {!tls.certbot_available && <Notice type="error">certbot is not installed in this image; HTTPS requests are unavailable.</Notice>}
           <Notice type="info">
             Let's Encrypt can validate by <strong>HTTP-01</strong> (requires public port 80) or
             <strong> DNS-01</strong> (you add a TXT record at your DNS provider; works even when port 80 is blocked).
-            Private IPs (192.168.x.x) cannot be issued certificates.
+            Once a certificate is installed, <strong>automatic TLS-ALPN-01 renewal</strong> runs in the background
+            before expiry (port 443 is briefly used by lego during renewal). Private IPs (192.168.x.x) cannot be issued certificates.
           </Notice>
           {tls.pending && (
             <div style={{ marginBottom: 12 }}>
               {tls.pending.status === 'starting' && (
                 <Notice type="info">{tls.pending.message || 'Starting DNS-01 challenge…'}</Notice>
+              )}
+              {tls.pending.status === 'renewing' && (
+                <Notice type="info">{tls.pending.message || 'Renewing certificate automatically using TLS-ALPN-01…'}</Notice>
               )}
               {tls.pending.status === 'waiting_dns' && (
                 <>
@@ -495,8 +503,8 @@ export default function SystemAdmin() {
           <button className="btn btn-danger" onClick={() => restoreBackup(confirmRestore)} disabled={!!busy}>
             <RotateCcw size={14} /> Restore database
           </button></>}>
-        <p>Restoring replaces the <strong>entire current database</strong> — employees, attendance, payroll, users and passwords — with this backup.</p>
-        <p style={{ marginTop: 8 }}>A safety backup of the current database is created automatically first. The backend will restart, and you may need to sign in again with the credentials from the restored backup.</p>
+        <p>Restoring replaces the <strong>entire current database</strong> — employees, attendance, payroll, users and passwords — and, for <code>.zip</code> archives, uploaded documents and generated PDFs with this backup.</p>
+        <p style={{ marginTop: 8 }}>A safety backup of the current database and uploaded files is created automatically first. The backend will restart, and you may need to sign in again with the credentials from the restored backup.</p>
       </Modal>
 
       <Modal open={!!confirmLocalRestore} onClose={() => setConfirmLocalRestore(null)}
@@ -505,8 +513,8 @@ export default function SystemAdmin() {
           <button className="btn btn-danger" onClick={() => restoreLocalBackup(confirmLocalRestore)} disabled={!!busy}>
             <Upload size={14} /> Restore database
           </button></>}>
-        <p><strong>{confirmLocalRestore?.name}</strong> ({mb(confirmLocalRestore?.size || 0)}) will be uploaded and validated as an HRMS SQLite backup before anything is replaced.</p>
-        <p style={{ marginTop: 8 }}>Restoring replaces the <strong>entire current database</strong> — employees, attendance, payroll, users and passwords — with the selected file. A safety backup of the current database is created automatically first, and the backend will restart.</p>
+        <p><strong>{confirmLocalRestore?.name}</strong> ({mb(confirmLocalRestore?.size || 0)}) will be uploaded and validated as an HRMS backup archive (.zip) or legacy SQLite backup before anything is replaced.</p>
+        <p style={{ marginTop: 8 }}>Restoring replaces the <strong>entire current database</strong> and, for <code>.zip</code> archives, uploaded documents and generated PDFs with the selected file. A safety backup of the current database and files is created automatically first, and the backend will restart.</p>
       </Modal>
     </>
   )

@@ -5,7 +5,9 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
+import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -29,7 +31,12 @@ from app.services.tls import (
 
 router = APIRouter(prefix="/api/system", tags=["System"])
 
-BACKUP_NAME = re.compile(r"^hrms_\d{8}_\d{6}(?:_\d+)?\.db$")
+BACKUP_NAME = re.compile(r"^hrms_\d{8}_\d{6}(?:_\d+)?\.(?:zip|db)$")
+BACKUP_ASSET_DIRS = (
+    ("documents", "DOCUMENT_DIR"),
+    ("pdfs", "PDF_DIR"),
+    ("circulars", "CIRCULAR_DIR"),
+)
 MAX_RESTORE_UPLOAD_BYTES = 1024 * 1024 * 1024
 SERVICE_LINE = re.compile(r"^(\S+)\s+(\S+)(?:\s+pid\s+(\d+),\s+uptime\s+(.+?))?\s*$")
 
@@ -47,10 +54,13 @@ def _backup_dir() -> Path:
 
 def _backup_info(path: Path) -> dict:
     stat = path.stat()
+    is_archive = path.suffix.lower() == ".zip"
     return {
         "filename": path.name,
         "size_bytes": stat.st_size,
         "created_at": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+        "format": "archive" if is_archive else "database",
+        "includes_files": is_archive,
     }
 
 
@@ -75,12 +85,19 @@ def _new_backup_target() -> Path:
     directory = _backup_dir()
     directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    target = directory / f"hrms_{stamp}.db"
+    target = directory / f"hrms_{stamp}.zip"
     counter = 2
     while target.exists():
-        target = directory / f"hrms_{stamp}_{counter}.db"
+        target = directory / f"hrms_{stamp}_{counter}.zip"
         counter += 1
     return target
+
+
+def _asset_directories() -> list[tuple[str, Path]]:
+    return [
+        (label, Path(getattr(settings, attr)))
+        for label, attr in BACKUP_ASSET_DIRS
+    ]
 
 
 def _validate_backup_database(path: Path) -> None:
@@ -101,6 +118,114 @@ def _validate_backup_database(path: Path) -> None:
             connection.close()
     except sqlite3.Error as exc:
         raise HTTPException(400, f"Could not read selected backup: {exc}") from exc
+
+
+def _validate_zip_paths(path: Path) -> None:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for name in archive.namelist():
+                normalized = name.replace("\\", "/")
+                if normalized.startswith("/") or any(part == ".." for part in normalized.split("/")):
+                    raise HTTPException(400, "Backup archive contains an unsafe path")
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(400, "Selected file is not a valid backup archive") from exc
+
+
+def _backup_kind(path: Path) -> str:
+    if path.suffix.lower() == ".zip" or zipfile.is_zipfile(path):
+        _validate_zip_paths(path)
+        try:
+            with zipfile.ZipFile(path) as archive, tempfile.NamedTemporaryFile(
+                dir=path.parent, suffix=".db", delete=False,
+            ) as temp_file:
+                temp_path = Path(temp_file.name)
+                try:
+                    with archive.open("hrms.db") as source:
+                        shutil.copyfileobj(source, temp_file)
+                except KeyError as exc:
+                    temp_path.unlink(missing_ok=True)
+                    raise HTTPException(400, "Backup archive does not contain the HRMS database") from exc
+            try:
+                _validate_backup_database(temp_path)
+            finally:
+                temp_path.unlink(missing_ok=True)
+        except zipfile.BadZipFile as exc:
+            raise HTTPException(400, "Selected file is not a valid backup archive") from exc
+        return "archive"
+    _validate_backup_database(path)
+    return "database"
+
+
+def _extract_restore_workspace(backup_path: Path, kind: str, target_dir: Path) -> tuple[Path, Path | None]:
+    db_target = target_dir / "hrms.db"
+    if kind == "database":
+        shutil.copy2(backup_path, db_target)
+        return db_target, None
+    assets_root = target_dir / "files"
+    assets_root.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(backup_path) as archive:
+        with archive.open("hrms.db") as source, db_target.open("wb") as destination:
+            shutil.copyfileobj(source, destination)
+        for info in archive.infolist():
+            if info.is_dir() or not info.filename.startswith("files/"):
+                continue
+            relative = info.filename[len("files/"):]
+            normalized = relative.replace("\\", "/")
+            if not normalized or normalized.startswith("/") or any(
+                part == ".." for part in normalized.split("/")
+            ):
+                continue
+            destination = assets_root / normalized
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info) as source, destination.open("wb") as target:
+                shutil.copyfileobj(source, target)
+    return db_target, assets_root
+
+
+def _remove_path(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    elif path.exists() or path.is_symlink():
+        path.unlink()
+
+
+def _replace_asset_directories(assets_root: Path) -> int:
+    swapped: list[tuple[Path, Path | None]] = []
+    restored_files = 0
+    try:
+        for label, attr in BACKUP_ASSET_DIRS:
+            target = Path(getattr(settings, attr))
+            source = assets_root / label
+            target.parent.mkdir(parents=True, exist_ok=True)
+            staged = target.parent / f".{target.name}.restore-{time.time_ns()}"
+            if source.exists():
+                shutil.copytree(source, staged)
+                restored_files += sum(len(files) for _, _, files in os.walk(source))
+            else:
+                staged.mkdir(parents=True)
+            previous = None
+            if target.exists():
+                previous = target.parent / f".{target.name}.old-{time.time_ns()}"
+                os.replace(target, previous)
+            os.replace(staged, target)
+            swapped.append((target, previous))
+    except Exception:
+        for target, previous in reversed(swapped):
+            try:
+                _remove_path(target)
+                if previous is not None and previous.exists():
+                    os.replace(previous, target)
+            except OSError:
+                pass
+        raise
+    else:
+        for _target, previous in swapped:
+            if previous is not None:
+                try:
+                    _remove_path(previous)
+                except OSError:
+                    pass
+    return restored_files
 
 
 def _schedule_restart(service_name: str) -> None:
@@ -376,30 +501,64 @@ def list_backups(_=Depends(require_admin)):
 
 @router.post("/backups", status_code=201)
 def create_backup(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    """Create a consistent online SQLite snapshot (including WAL data)."""
+    """Create a consistent online snapshot including uploaded files and PDFs."""
     db_file = _database_path()
     if not db_file.is_file():
         raise HTTPException(404, "Database file not found")
     target = _new_backup_target()
-    name = target.name
+    stamp = time.time_ns()
+    snapshot = target.with_name(f".{target.name}.{stamp}.db")
+    temp_archive = target.with_name(f".{target.name}.{stamp}.tmp")
 
     source = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
     try:
-        destination = sqlite3.connect(str(target))
+        destination = sqlite3.connect(str(snapshot))
         try:
             source.backup(destination)
         finally:
             destination.close()
-    except sqlite3.Error as exc:
+        file_counts: dict[str, int] = {}
+        with zipfile.ZipFile(temp_archive, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.write(snapshot, arcname="hrms.db")
+            for label, directory in _asset_directories():
+                count = 0
+                if directory.is_dir():
+                    for root, dirs, files in os.walk(directory):
+                        dirs.sort()
+                        for filename in sorted(files):
+                            file_path = Path(root) / filename
+                            if not file_path.is_file():
+                                continue
+                            relative = file_path.relative_to(directory).as_posix()
+                            archive.write(file_path, arcname=f"files/{label}/{relative}")
+                            count += 1
+                file_counts[label] = count
+            archive.writestr(
+                "manifest.json",
+                json.dumps({
+                    "format": "hrms-backup-v1",
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                    "database": "hrms.db",
+                    "file_counts": file_counts,
+                }, indent=2),
+            )
+        os.replace(temp_archive, target)
+    except (sqlite3.Error, OSError) as exc:
         target.unlink(missing_ok=True)
         raise HTTPException(500, f"Backup failed: {exc}") from exc
     finally:
         source.close()
+        snapshot.unlink(missing_ok=True)
+        temp_archive.unlink(missing_ok=True)
 
     info = _backup_info(target)
     db.add(AuditLog(
         user_id=admin.id, action="system.backup.create", entity="system",
-        details={"filename": name, "size_bytes": info["size_bytes"]},
+        details={
+            "filename": target.name,
+            "size_bytes": info["size_bytes"],
+            "file_counts": file_counts,
+        },
     ))
     db.commit()
     return info
@@ -428,34 +587,46 @@ def delete_backup(filename: str, db: Session = Depends(get_db), admin: User = De
 def _perform_restore(
     backup_path: Path, source_name: str, db: Session, admin: User,
 ) -> dict:
-    """Validate a backup file, take a safety backup, swap the live DB and restart."""
-    _validate_backup_database(backup_path)
+    """Validate a backup, take a safety backup, swap DB + asset files and restart."""
+    kind = _backup_kind(backup_path)
     db_file = _database_path()
     if not db_file.is_file():
         raise HTTPException(404, "Live database file not found")
 
     admin_id = admin.id
-    # Keep a reversible copy of the current database before overwriting it.
-    safety = create_backup(db, admin)
+    directory = _backup_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    restored_files = 0
+    with tempfile.TemporaryDirectory(prefix=".restore-", dir=directory) as workspace:
+        workspace_path = Path(workspace)
+        try:
+            db_source, assets_root = _extract_restore_workspace(backup_path, kind, workspace_path)
+        except (OSError, zipfile.BadZipFile) as exc:
+            raise HTTPException(500, f"Could not prepare restore file: {exc}") from exc
 
-    temp_path = db_file.with_name(f".{db_file.name}.restore-{time.time_ns()}")
-    try:
-        shutil.copy2(backup_path, temp_path)
-    except OSError as exc:
-        temp_path.unlink(missing_ok=True)
-        raise HTTPException(500, f"Could not prepare restore file: {exc}") from exc
+        # Keep a reversible copy of the current database and uploaded files before overwriting.
+        safety = create_backup(db, admin)
 
-    try:
-        # Close the request session and stop background writers before swapping files.
-        db.close()
-        scheduler_service.shutdown_scheduler()
-        engine.dispose()
-        os.replace(temp_path, db_file)
-        for suffix in ("-wal", "-shm"):
-            db_file.with_name(db_file.name + suffix).unlink(missing_ok=True)
-    except OSError as exc:
-        temp_path.unlink(missing_ok=True)
-        raise HTTPException(500, f"Restore failed: {exc}") from exc
+        temp_path = db_file.with_name(f".{db_file.name}.restore-{time.time_ns()}")
+        try:
+            shutil.copy2(db_source, temp_path)
+        except OSError as exc:
+            temp_path.unlink(missing_ok=True)
+            raise HTTPException(500, f"Could not prepare restore file: {exc}") from exc
+
+        try:
+            # Close the request session and stop background writers before swapping files.
+            db.close()
+            scheduler_service.shutdown_scheduler()
+            engine.dispose()
+            os.replace(temp_path, db_file)
+            for suffix in ("-wal", "-shm"):
+                db_file.with_name(db_file.name + suffix).unlink(missing_ok=True)
+            if assets_root is not None:
+                restored_files = _replace_asset_directories(assets_root)
+        except (OSError, shutil.Error) as exc:
+            temp_path.unlink(missing_ok=True)
+            raise HTTPException(500, f"Restore failed: {exc}") from exc
 
     _record_restore_audit(db_file, admin_id, source_name, safety["filename"])
     _schedule_restart("backend")
@@ -463,13 +634,14 @@ def _perform_restore(
         "restored": source_name,
         "safety_backup": safety["filename"],
         "restarting": True,
+        "documents_restored": restored_files,
         "message": f"Restored {source_name}; backend restarting",
     }
 
 
 @router.post("/backups/{filename}/restore")
 def restore_backup(filename: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    """Replace the live database with a server-side backup after a safety snapshot."""
+    """Replace the live database/files with a server-side backup after a safety snapshot."""
     return _perform_restore(_backup_record(filename), filename, db, admin)
 
 
@@ -479,12 +651,12 @@ async def restore_uploaded_backup(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    """Restore from a local .db backup chosen by the administrator."""
+    """Restore from a local backup archive (.zip) or legacy SQLite (.db) file."""
     source_name = os.path.basename((file.filename or "").replace("\\", "/")).strip()
-    source_name = (source_name or "uploaded-backup.db")[:200]
+    source_name = (source_name or "uploaded-backup.zip")[:200]
     directory = _backup_dir()
     directory.mkdir(parents=True, exist_ok=True)
-    upload_path = directory / f".upload-{time.time_ns()}.db"
+    upload_path = directory / f".upload-{time.time_ns()}.bin"
     size = 0
     try:
         with upload_path.open("wb") as target:

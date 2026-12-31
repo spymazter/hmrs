@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     SESSION_TIMEOUT_MINUTES: int = 15
     COOKIE_SECURE: bool = True
 
+    # Automatic HTTPS renewal (Let's Encrypt TLS-ALPN-01 via lego).
+    TLS_RENEW_BEFORE_DAYS: int = 30
+    TLS_RENEW_CHECK_HOURS: int = 12
+
     # Temporary switch: when false, new accounts can log in without a forced
     # password reset / first-login onboarding. Set FORCE_NEW_USER_PASSWORD_RESET=true
     # to restore compulsory password reset for newly created users.

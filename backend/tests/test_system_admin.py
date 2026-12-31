@@ -1,6 +1,7 @@
 import asyncio
 import io
 import sqlite3
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,22 @@ from app.models import AuditLog, Role, User
 from app.permissions import ALL_CODES
 from app.routers import system
 from conftest import sample_db
+
+
+def _backup_env(monkeypatch, tmp_path, db_file):
+    monkeypatch.setattr(system.settings, "DATABASE_URL", f"sqlite:///{db_file}")
+    monkeypatch.setattr(system.settings, "DOCUMENT_DIR", str(tmp_path / "documents"))
+    monkeypatch.setattr(system.settings, "PDF_DIR", str(tmp_path / "pdfs"))
+    monkeypatch.setattr(system.settings, "CIRCULAR_DIR", str(tmp_path / "circulars"))
+
+
+def _backup_database_bytes(path: Path) -> bytes:
+    with zipfile.ZipFile(path) as archive:
+        return archive.read("hrms.db")
+
+
+def _extract_backup_database(path: Path, destination: Path) -> None:
+    destination.write_bytes(_backup_database_bytes(path))
 
 
 def _user(db, username, permission):
@@ -66,7 +83,7 @@ def test_backup_captures_wal_data_and_can_be_downloaded_and_deleted(monkeypatch,
     # Keep an uncheckpointed WAL transaction: a plain file copy would miss this.
     con.execute("INSERT INTO employees VALUES (1, 'Asha')")
     con.commit()
-    monkeypatch.setattr(system.settings, "DATABASE_URL", f"sqlite:///{db_file}")
+    _backup_env(monkeypatch, tmp_path, db_file)
 
     _, Session = sample_db()
     db = Session()
@@ -80,7 +97,13 @@ def test_backup_captures_wal_data_and_can_be_downloaded_and_deleted(monkeypatch,
         assert system._backup_record(backup_path.name).is_file()
         assert [b["filename"] for b in system.list_backups()] == [backup_path.name]
 
-        restored = sqlite3.connect(system._backup_record(backup_path.name))
+        info_path = system._backup_record(backup_path.name)
+        assert info_path.suffix == ".zip"
+        with zipfile.ZipFile(info_path) as archive:
+            assert {"hrms.db", "manifest.json"} <= set(archive.namelist())
+        restored_db = tmp_path / "restored-check.db"
+        _extract_backup_database(info_path, restored_db)
+        restored = sqlite3.connect(restored_db)
         try:
             assert restored.execute("SELECT name FROM employees WHERE id = 1").fetchone() == ("Asha",)
         finally:
@@ -112,7 +135,7 @@ def test_restore_backup_replaces_database_and_keeps_safety_copy(monkeypatch, tmp
     con.execute("INSERT INTO employees VALUES (1, 'Asha')")
     con.commit()
     con.close()
-    monkeypatch.setattr(system.settings, "DATABASE_URL", f"sqlite:///{db_file}")
+    _backup_env(monkeypatch, tmp_path, db_file)
     restarted = []
     monkeypatch.setattr(system, "_schedule_restart", lambda name: restarted.append(name))
 
@@ -135,7 +158,9 @@ def test_restore_backup_replaces_database_and_keeps_safety_copy(monkeypatch, tmp
         assert system.BACKUP_NAME.match(result["safety_backup"])
 
         safety = system._backup_record(result["safety_backup"])
-        con = sqlite3.connect(safety)
+        safety_db = tmp_path / "safety-check.db"
+        _extract_backup_database(safety, safety_db)
+        con = sqlite3.connect(safety_db)
         try:
             assert con.execute("SELECT name FROM employees WHERE id = 1").fetchone() == ("Changed",)
         finally:
@@ -177,7 +202,7 @@ def test_restore_uploaded_backup_from_local_file(monkeypatch, tmp_path):
     make_db(uploaded_source, "Imported")
     data = uploaded_source.read_bytes()
 
-    monkeypatch.setattr(system.settings, "DATABASE_URL", f"sqlite:///{db_file}")
+    _backup_env(monkeypatch, tmp_path, db_file)
     restarted = []
     monkeypatch.setattr(system, "_schedule_restart", lambda name: restarted.append(name))
 
@@ -201,12 +226,14 @@ def test_restore_uploaded_backup_from_local_file(monkeypatch, tmp_path):
             con.close()
 
         safety = system._backup_record(result["safety_backup"])
-        con = sqlite3.connect(safety)
+        safety_db = tmp_path / "safety-upload-check.db"
+        _extract_backup_database(safety, safety_db)
+        con = sqlite3.connect(safety_db)
         try:
             assert con.execute("SELECT name FROM employees WHERE id = 1").fetchone() == ("Current",)
         finally:
             con.close()
-        assert not list((tmp_path / "backups").glob(".upload-*.db"))
+        assert not list((tmp_path / "backups").glob(".upload-*"))
     finally:
         db.close()
 
@@ -217,7 +244,7 @@ def test_restore_rejects_invalid_backup_file(monkeypatch, tmp_path):
     con.execute("CREATE TABLE employees (id INTEGER PRIMARY KEY)")
     con.commit()
     con.close()
-    monkeypatch.setattr(system.settings, "DATABASE_URL", f"sqlite:///{db_file}")
+    _backup_env(monkeypatch, tmp_path, db_file)
     backups = tmp_path / "backups"
     backups.mkdir()
     bad = backups / "hrms_20260101_000000.db"
@@ -230,6 +257,104 @@ def test_restore_rejects_invalid_backup_file(monkeypatch, tmp_path):
         with pytest.raises(HTTPException) as exc:
             system.restore_backup(bad.name, db, admin)
         assert exc.value.status_code == 400
+    finally:
+        db.close()
+
+
+def test_backup_archive_includes_uploaded_documents_and_restores_them(monkeypatch, tmp_path):
+    db_file = tmp_path / "hrms.db"
+    con = sqlite3.connect(db_file)
+    con.execute("CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT)")
+    con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
+    con.execute("CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT)")
+    con.execute(
+        "CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, user_id INTEGER, "
+        "action TEXT, entity TEXT, details TEXT, created_at TEXT)"
+    )
+    con.execute("INSERT INTO employees VALUES (1, 'Asha')")
+    con.commit()
+    con.close()
+    _backup_env(monkeypatch, tmp_path, db_file)
+    documents = tmp_path / "documents"
+    pdfs = tmp_path / "pdfs"
+    documents.mkdir()
+    pdfs.mkdir()
+    (documents / "1_pan_card.jpg").write_bytes(b"pan-document-bytes")
+    (pdfs / "payslip_1.pdf").write_bytes(b"payslip-pdf-bytes")
+    restarted = []
+    monkeypatch.setattr(system, "_schedule_restart", lambda name: restarted.append(name))
+
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin = _user(db, "docs-backup-admin", "access.manage")
+        info = system.create_backup(db, admin)
+        backup = system._backup_record(info["filename"])
+        assert backup.suffix == ".zip"
+        assert info["includes_files"] is True
+        with zipfile.ZipFile(backup) as archive:
+            names = set(archive.namelist())
+            assert "files/documents/1_pan_card.jpg" in names
+            assert "files/pdfs/payslip_1.pdf" in names
+            assert archive.read("files/documents/1_pan_card.jpg") == b"pan-document-bytes"
+
+        # Simulate a later loss/change of uploaded files, then restore the archive.
+        (documents / "1_pan_card.jpg").write_bytes(b"changed")
+        (documents / "extra_untracked.jpg").write_bytes(b"extra")
+        result = system.restore_backup(info["filename"], db, admin)
+        assert result["restored"] == info["filename"]
+        assert result["documents_restored"] == 2
+        assert restarted == ["backend"]
+        assert (documents / "1_pan_card.jpg").read_bytes() == b"pan-document-bytes"
+        assert not (documents / "extra_untracked.jpg").exists()
+        assert (pdfs / "payslip_1.pdf").read_bytes() == b"payslip-pdf-bytes"
+    finally:
+        db.close()
+
+
+def test_restore_uploaded_zip_archive(monkeypatch, tmp_path):
+    db_file = tmp_path / "hrms.db"
+    con = sqlite3.connect(db_file)
+    con.execute("CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT)")
+    con.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)")
+    con.execute("CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT)")
+    con.execute(
+        "CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, user_id INTEGER, "
+        "action TEXT, entity TEXT, details TEXT, created_at TEXT)"
+    )
+    con.execute("INSERT INTO employees VALUES (1, 'Current')")
+    con.commit()
+    con.close()
+    _backup_env(monkeypatch, tmp_path, db_file)
+    docs = tmp_path / "documents"
+    docs.mkdir()
+    (docs / "old.jpg").write_bytes(b"old")
+    monkeypatch.setattr(system, "_schedule_restart", lambda name: None)
+
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin = _user(db, "zip-restore-admin", "access.manage")
+        info = system.create_backup(db, admin)
+        archive_bytes = system._backup_record(info["filename"]).read_bytes()
+        # Modify current state after taking the backup.
+        (docs / "old.jpg").write_bytes(b"changed")
+        con = sqlite3.connect(db_file)
+        con.execute("UPDATE employees SET name = 'Changed' WHERE id = 1")
+        con.commit()
+        con.close()
+
+        upload = UploadFile(filename="from-laptop.zip", file=io.BytesIO(archive_bytes))
+        result = asyncio.run(system.restore_uploaded_backup(upload, db, admin))
+        assert result["restored"] == "from-laptop.zip"
+        assert result["documents_restored"] == 1
+        assert (docs / "old.jpg").read_bytes() == b"old"
+        con = sqlite3.connect(db_file)
+        try:
+            assert con.execute("SELECT name FROM employees WHERE id = 1").fetchone() == ("Current",)
+        finally:
+            con.close()
+        assert not list((tmp_path / "backups").glob(".upload-*"))
     finally:
         db.close()
 

@@ -21,7 +21,7 @@ WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        gcc libffi-dev libssl-dev tzdata nginx supervisor certbot \
+        gcc libffi-dev libssl-dev tzdata nginx supervisor certbot lego \
     && rm -f /etc/nginx/sites-enabled/default \
     && rm -rf /var/lib/apt/lists/*
 

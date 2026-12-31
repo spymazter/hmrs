@@ -39,6 +39,17 @@ def scheduled_sync():
         db.close()
 
 
+def scheduled_tls_renewal():
+    """Check certificate expiry and renew automatically via TLS-ALPN-01 when due."""
+    from app.services import tls
+
+    try:
+        result = tls.auto_renew_tls_if_due()
+        return result
+    except Exception:
+        return {"status": "error"}
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None and _scheduler.running:
@@ -51,6 +62,14 @@ def start_scheduler():
         id="biometric-sync",
         replace_existing=True,
         next_run_time=datetime.now() + timedelta(seconds=20),
+    )
+    _scheduler.add_job(
+        scheduled_tls_renewal,
+        trigger="interval",
+        hours=max(1, settings.TLS_RENEW_CHECK_HOURS),
+        id="tls-auto-renew",
+        replace_existing=True,
+        next_run_time=datetime.now() + timedelta(seconds=60),
     )
     _scheduler.start()
 

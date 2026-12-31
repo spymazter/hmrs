@@ -228,3 +228,59 @@ def test_renew_requires_existing_certificate(monkeypatch, tmp_path):
             tls.renew_certificate(db, admin)
     finally:
         db.close()
+
+
+def test_auto_renewal_skips_when_certificate_is_not_near_expiry(monkeypatch, tmp_path):
+    monkeypatch.setattr(tls.settings, "DATABASE_URL", f"sqlite:///{tmp_path / 'hrms.db'}")
+    monkeypatch.setattr(tls.settings, "TLS_RENEW_BEFORE_DAYS", 30)
+    tls.save_state({
+        "domain": "hrms.example.com", "email": "admin@example.com",
+        "staging": False, "enabled": True, "method": "dns",
+    })
+    monkeypatch.setattr(tls, "certificate_info", lambda domain: {"present": True, "days_remaining": 45})
+    called = []
+    monkeypatch.setattr(tls, "_run_lego_renewal", lambda *a, **k: called.append((a, k)))
+    result = tls.auto_renew_tls_if_due()
+    assert result["status"] == "not_due"
+    assert result["days_remaining"] == 45
+    assert called == []
+    assert tls.load_auto_renew()["status"] == "ok"
+
+
+def test_auto_renewal_uses_lego_tls_alpn_and_installs_certificate(monkeypatch, tmp_path):
+    monkeypatch.setattr(tls.settings, "DATABASE_URL", f"sqlite:///{tmp_path / 'hrms.db'}")
+    monkeypatch.setattr(tls.settings, "TLS_RENEW_BEFORE_DAYS", 30)
+    monkeypatch.setattr(tls, "NGINX_CONFIG_PATH", tmp_path / "nginx-default.conf")
+    tls.save_state({
+        "domain": "hrms.example.com", "email": "admin@example.com",
+        "staging": False, "enabled": True, "method": "dns",
+    })
+    monkeypatch.setattr(tls, "certificate_info", lambda domain: {"present": True, "days_remaining": 5})
+    monkeypatch.setattr(tls, "lego_available", lambda: True)
+    monkeypatch.setattr(tls.shutil, "which", lambda name: "/usr/bin/lego" if name == "lego" else None)
+    events = []
+    monkeypatch.setattr(tls, "_stop_nginx", lambda: events.append("stop"))
+    monkeypatch.setattr(tls, "_start_nginx", lambda: events.append("start"))
+    monkeypatch.setattr(tls, "_record_audit", lambda admin_id, action, details: events.append(action))
+    commands = []
+
+    def fake_run(cmd, **kwargs):
+        commands.append(list(cmd))
+        if cmd[0] == "/usr/bin/lego":
+            cert_dir = tls.lego_dir() / "certificates"
+            cert_dir.mkdir(parents=True, exist_ok=True)
+            (cert_dir / "hrms.example.com.crt").write_text("NEW-CERTIFICATE")
+            (cert_dir / "hrms.example.com.key").write_text("NEW-PRIVATE-KEY")
+        return SimpleNamespace(returncode=0, stdout="lego ok", stderr="")
+
+    monkeypatch.setattr(tls.subprocess, "run", fake_run)
+    status = tls.auto_renew_tls_if_due()
+    assert status["pending"]["status"] == "success"
+    assert events[:2] == ["stop", "start"]
+    assert "system.tls.auto_renew" in events
+    assert any("--tls" in cmd and "run" in cmd for cmd in commands)
+    fullchain, privkey = tls.certificate_paths("hrms.example.com")
+    assert fullchain.read_text() == "NEW-CERTIFICATE"
+    assert privkey.read_text() == "NEW-PRIVATE-KEY"
+    assert tls.load_state()["method"] == "tls-alpn"
+    assert tls.load_auto_renew()["status"] == "success"
