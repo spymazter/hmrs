@@ -11,7 +11,7 @@ import { Badge, Card, DataTable, Field, Modal, MultiSearchableSelect, Notice, Pa
 const STATUS_COLORS = {
   P: '#16a34a', present: '#16a34a', HD: '#f59e0b', MIS: '#f59e0b',
   A: '#dc2626', absent: '#dc2626', CL: '#0ea5e9', SL: '#0ea5e9',
-  EL: '#0ea5e9', LWP: '#dc2626', L: '#0ea5e9', OD: '#6366f1',
+  EL: '#0ea5e9', LWP: '#dc2626', L: '#0ea5e9', OD: '#0F766E',
   WO: '#94a3b8', HL: '#8b5cf6',
 }
 
@@ -267,7 +267,7 @@ export default function AdvancedReports() {
                       <XAxis dataKey="date" tick={{ fontSize: 9, fill: '#64748b' }} interval={1} />
                       <YAxis tick={{ fontSize: 10, fill: '#64748b' }} />
                       <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
-                      <Bar dataKey="hours" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="hours" fill="#0F766E" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : <div className="loader">No hours recorded</div>}

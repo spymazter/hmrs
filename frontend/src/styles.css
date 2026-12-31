@@ -779,3 +779,44 @@ tbody tr:hover { background: #F2FBFA; }
   }
   .form-grid, .check-grid { grid-template-columns: 1fr; }
 }
+
+
+/* ---------- Motion, focus and touch accessibility ---------- */
+button, a, input, select, textarea, .nav-item { touch-action: manipulation; }
+:focus-visible { outline: 2px solid #14B8A6; outline-offset: 2px; }
+.btn:active, .nav-item:active { transform: scale(.985); }
+.btn-primary:active { transform: scale(.985); }
+.login-card { animation: login-rise .45s cubic-bezier(.2, .8, .2, 1) both; }
+.login-mobile-brand { animation: login-rise .4s cubic-bezier(.2, .8, .2, 1) both; }
+.login-orb { animation: orb-float 9s ease-in-out infinite; }
+@keyframes login-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes orb-float {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-8px) rotate(-2deg); }
+}
+.login-eye { width: 44px; height: 44px; right: 2px; }
+.login-input input { padding-right: 48px !important; }
+@media (max-width: 850px) {
+  .btn { min-height: 44px; }
+  .btn-sm { min-height: 40px; padding: 8px 12px; }
+  .btn-icon { min-width: 44px; min-height: 44px; }
+  .nav-item { min-height: 46px; padding: 12px; }
+  .content { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+  .login-right { padding-bottom: calc(26px + env(safe-area-inset-bottom)); }
+  .topbar { padding-top: env(safe-area-inset-top); height: calc(62px + env(safe-area-inset-top)); }
+  .sidebar { padding-bottom: env(safe-area-inset-bottom); }
+  .close-x { min-width: 44px; min-height: 44px; }
+}
+body { overscroll-behavior-y: contain; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .login-card, .login-mobile-brand, .login-orb { animation: none !important; }
+}

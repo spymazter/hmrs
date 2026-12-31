@@ -36,7 +36,7 @@ export default function Login() {
     <div className="login-page">
       <div className="login-left">
         <div className="login-brand">
-          <span className="logo-mark"><Eye size={24} /></span>
+          <span className="logo-mark"><Eye size={24} aria-hidden="true" /></span>
           <div>
             <strong>{APP_BRAND}</strong>
             <small>{INSTITUTION_NAME}</small>
@@ -46,18 +46,18 @@ export default function Login() {
           <h1>Clearer people operations for exceptional eye care.</h1>
           <p>Secure HR operations for {INSTITUTION_NAME}. Manage attendance, leave, payroll and staff records from one calm, connected workspace.</p>
           <div className="login-features">
-            <span><Fingerprint size={13} /> Biometric attendance</span>
-            <span><BarChart3 size={13} /> Live workforce insights</span>
-            <span><Wallet size={13} /> Payroll &amp; payslips</span>
-            <span><ShieldCheck size={13} /> Role-based security</span>
+            <span><Fingerprint size={13} aria-hidden="true" /> Biometric attendance</span>
+            <span><BarChart3 size={13} aria-hidden="true" /> Live workforce insights</span>
+            <span><Wallet size={13} aria-hidden="true" /> Payroll &amp; payslips</span>
+            <span><ShieldCheck size={13} aria-hidden="true" /> Role-based security</span>
           </div>
         </div>
-        <div className="login-orb" aria-hidden="true"><Eye size={118} strokeWidth={1} /></div>
+        <div className="login-orb" aria-hidden="true"><Eye size={118} strokeWidth={1} aria-hidden="true" /></div>
         <small>{COPYRIGHT_NOTICE}</small>
       </div>
       <div className="login-right">
         <div className="login-mobile-brand">
-          <span className="logo-mark"><Eye size={22} /></span>
+          <span className="logo-mark"><Eye size={22} aria-hidden="true" /></span>
           <div>
             <strong>{APP_BRAND}</strong>
             <small>{INSTITUTION_NAME}</small>
@@ -65,7 +65,7 @@ export default function Login() {
         </div>
         <div className="login-card">
           <div className="login-card-head">
-            <span className="login-eyebrow"><ShieldCheck size={13} /> Secure staff portal</span>
+            <span className="login-eyebrow"><ShieldCheck size={13} aria-hidden="true" /> Secure staff portal</span>
             <h2>Welcome back</h2>
             <p>Sign in to your {APP_BRAND} account to continue.</p>
           </div>
@@ -74,7 +74,7 @@ export default function Login() {
             <div className="login-field">
               <label htmlFor="login-username">Username</label>
               <div className="login-input">
-                <User size={16} />
+                <User size={16} aria-hidden="true" />
                 <input
                   id="login-username"
                   autoCapitalize="none"
@@ -84,6 +84,7 @@ export default function Login() {
                   value={form.username}
                   onChange={(e) => setForm({ ...form, username: e.target.value })}
                   placeholder="Enter your username"
+                  autoComplete="username"
                   required
                 />
               </div>
@@ -91,7 +92,7 @@ export default function Login() {
             <div className="login-field">
               <label htmlFor="login-password">Password</label>
               <div className="login-input">
-                <Lock size={16} />
+                <Lock size={16} aria-hidden="true" />
                 <input
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
@@ -108,16 +109,16 @@ export default function Login() {
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   title={showPassword ? 'Hide password' : 'Show password'}
                 >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                 </button>
               </div>
             </div>
-            <button className="btn btn-primary login-submit" disabled={busy}>
-              {busy ? 'Signing in…' : <>Sign in <ArrowRight size={16} /></>}
+            <button className="btn btn-primary login-submit" disabled={busy} aria-busy={busy}>
+              {busy ? 'Signing in…' : <>Sign in <ArrowRight size={16} aria-hidden="true" /></>}
             </button>
           </form>
           <div className="login-trust">
-            <ShieldCheck size={15} />
+            <ShieldCheck size={15} aria-hidden="true" />
             <span>Encrypted session · automatically locks after 15 minutes of inactivity</span>
           </div>
         </div>

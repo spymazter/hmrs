@@ -265,10 +265,15 @@ export function Field({ label, children, hint, full = false }) {
 export function Notice({ type = 'info', children }) {
   if (!children) return null
   const Icon = type === 'error' ? AlertCircle : CheckCircle2
-  return <div className={`notice notice-${type}`}><Icon size={16} />{children}</div>
+  const role = type === 'error' ? 'alert' : 'status'
+  return (
+    <div className={`notice notice-${type}`} role={role} aria-live={type === 'error' ? 'assertive' : 'polite'}>
+      <Icon size={16} aria-hidden="true" />{children}
+    </div>
+  )
 }
 
-export function Stat({ icon, label, value, foot, color = '#4f46e5', to }) {
+export function Stat({ icon, label, value, foot, color = '#0F766E', to }) {
   const content = (
     <>
       <div className="kpi-icon" style={{ background: `${color}18`, color }}>{icon}</div>

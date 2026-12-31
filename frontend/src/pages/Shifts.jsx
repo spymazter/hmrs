@@ -17,7 +17,7 @@ const SHIFT_TYPES = [
 const EMPTY = {
   name: '', start_time: '09:00', end_time: '18:00', grace_minutes: 15,
   early_out_grace_minutes: 0, min_hours_for_full_day: 8, half_day_hours: 4,
-  week_off_days: [6], is_active: true, color: '#4f46e5',
+  week_off_days: [6], is_active: true, color: '#0F766E',
   shift_type: 'fixed', target_hours: null, break_minutes: 0, rotation_group: '', shift_group_id: '',
 }
 

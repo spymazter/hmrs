@@ -84,7 +84,7 @@ export default function NoticeBoard() {
               >
                 <div className="kpi-icon" style={{
                   background: circular.viewed_by_me ? '#e2e8f0' : '#dbeafe',
-                  color: '#4f46e5',
+                  color: '#0F766E',
                 }}>
                   <Megaphone size={18} />
                 </div>

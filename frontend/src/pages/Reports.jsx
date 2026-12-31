@@ -242,7 +242,7 @@ export default function Reports() {
                       <XAxis type="number" tick={{ fontSize: 11, fill: '#64748b' }} />
                       <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 10, fill: '#475569' }} />
                       <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
-                      <Bar dataKey="hours" name="Total hours" fill="#4f46e5" radius={[0, 4, 4, 0]} />
+                      <Bar dataKey="hours" name="Total hours" fill="#0F766E" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : <div className="loader">No hours recorded</div>}

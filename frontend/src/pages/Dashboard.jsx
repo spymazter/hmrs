@@ -87,7 +87,7 @@ export default function Dashboard() {
                     background: circular.viewed_by_me ? '#f8fafc' : '#eef2ff',
                   }}
                 >
-                  <div className="kpi-icon" style={{ background: circular.viewed_by_me ? '#e2e8f0' : '#dbeafe', color: '#4f46e5' }}>
+                  <div className="kpi-icon" style={{ background: circular.viewed_by_me ? '#e2e8f0' : '#dbeafe', color: '#0F766E' }}>
                     <Megaphone size={18} />
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -154,7 +154,7 @@ export default function Dashboard() {
                     <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
                     <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
                     <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }} />
-                    <Bar dataKey="present" name="Present" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="present" name="Present" fill="#0F766E" radius={[4, 4, 0, 0]} />
                     <Bar dataKey="absent" name="Absent" fill="#fca5a5" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
@@ -173,7 +173,7 @@ export default function Dashboard() {
                     <strong style={{ color: row.color }}>{row.value}</strong>
                   </div>
                 ))}
-                <div style={{ marginTop: 4, padding: '12px', background: '#eef2ff', borderRadius: 8, fontSize: 12, color: '#4338ca' }}>
+                <div style={{ marginTop: 4, padding: '12px', background: '#ECFDF5', borderRadius: 8, fontSize: 12, color: '#0F766E' }}>
                   <ClipboardList size={14} style={{ verticalAlign: -3, marginRight: 6 }} />
                   {data.pending_payslips} salary slip(s) awaiting payment · {data.open_payroll_periods} open period(s)
                 </div>
@@ -184,7 +184,7 @@ export default function Dashboard() {
           <div className="grid grid-3" style={{ marginTop: 16 }}>
             {quickLinks.slice(0, 4).map((link) => (
               <Link to={link.to} key={link.to} className="card" style={{ padding: 16, display: 'flex', gap: 12, alignItems: 'center' }}>
-                <div className="kpi-icon" style={{ background: '#eef2ff', color: '#4f46e5' }}><link.icon size={19} /></div>
+                <div className="kpi-icon" style={{ background: '#ECFDF5', color: '#0F766E' }}><link.icon size={19} /></div>
                 <div><strong style={{ color: '#0f172a', fontSize: 13 }}>{link.label}</strong><div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>{link.desc}</div></div>
               </Link>
             ))}

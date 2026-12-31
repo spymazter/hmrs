@@ -200,11 +200,11 @@ export default function Devices() {
 
       <Card title="How synchronization works">
         <div style={{ display: 'grid', gap: 8, color: '#475569', lineHeight: 1.7, fontSize: 13 }}>
-          <p style={{ margin: 0 }}><Fingerprint size={14} style={{ verticalAlign: -2, color: '#4f46e5' }} /> The backend speaks the ZKTeco/eSSL TCP protocol on port <strong>4370</strong> using the <code>pyzk</code> client.</p>
+          <p style={{ margin: 0 }}><Fingerprint size={14} style={{ verticalAlign: -2, color: '#0F766E' }} /> The backend speaks the ZKTeco/eSSL TCP protocol on port <strong>4370</strong> using the <code>pyzk</code> client.</p>
           <p style={{ margin: 0 }}>Each punch is stored as a raw log. The attendance engine pairs the first and last punch of the day, then applies the employee's shift rules (late grace, half day, overtime, weekly off).</p>
           <p style={{ margin: 0 }}>New device enrolment IDs are automatically created as employees when <strong>auto-create users</strong> is enabled. Map them to your employee master from the Employees page.</p>
           <p style={{ margin: 0 }}>The sync is read-only on the device. A high-water mark skips punches already imported, so repeat syncs show <strong>0 new</strong>.</p>
-          <p style={{ margin: 0 }}><Download size={14} style={{ verticalAlign: -2, color: '#4f46e5' }} /> Use <strong>Download all logs</strong> to scan the device's complete attendance history from the beginning. Every missing punch is imported, duplicates are skipped and the device data is never changed.</p>
+          <p style={{ margin: 0 }}><Download size={14} style={{ verticalAlign: -2, color: '#0F766E' }} /> Use <strong>Download all logs</strong> to scan the device's complete attendance history from the beginning. Every missing punch is imported, duplicates are skipped and the device data is never changed.</p>
         </div>
       </Card>
 
