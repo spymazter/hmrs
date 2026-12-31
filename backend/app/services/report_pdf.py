@@ -14,6 +14,9 @@ from reportlab.platypus import (
     PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
+from app.branding import copyright_notice, organization_name
+from app.config import settings
+
 STATUS_KEYS = [
     ("present", "Present", "#16a34a"),
     ("half_day", "Half day", "#f59e0b"),
@@ -42,7 +45,8 @@ def _page_number(canvas, doc):
     canvas.setFont("Helvetica", 7)
     canvas.setFillColor(colors.HexColor("#64748b"))
     canvas.drawRightString(landscape(A4)[0] - 14 * mm, 7 * mm, f"Page {doc.page}")
-    canvas.drawString(14 * mm, 7 * mm, "HRMS · Attendance report")
+    canvas.drawString(14 * mm, 7 * mm, f"{organization_name()} · Attendance report")
+    canvas.drawCentredString(landscape(A4)[0] / 2, 3.5 * mm, copyright_notice())
     canvas.restoreState()
 
 
@@ -127,8 +131,8 @@ def build_report_pdf(report: dict) -> bytes:
         buffer,
         pagesize=page_size,
         leftMargin=14 * mm, rightMargin=14 * mm, topMargin=12 * mm, bottomMargin=14 * mm,
-        title="HRMS Attendance Report",
-        author="HRMS",
+        title=f"{organization_name()} Attendance Report",
+        author=settings.ORGANIZATION_NAME,
     )
     width = page_size[0] - 28 * mm
 

@@ -6,6 +6,7 @@ import re
 from datetime import date, datetime
 from io import BytesIO
 
+from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -13,6 +14,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.branding import copyright_notice
 from app.config import settings
 from app.models import AppSetting, Appraisal, AppraisalCycle, Employee
 
@@ -239,9 +241,17 @@ def generate_pdf(appraisal: Appraisal, db: Session) -> str:
     document = SimpleDocTemplate(
         buffer, pagesize=A4, topMargin=20 * mm, bottomMargin=20 * mm,
         leftMargin=22 * mm, rightMargin=22 * mm,
-        title="Performance appraisal", author="HRMS",
+        title="Performance appraisal", author=settings.ORGANIZATION_NAME,
     )
-    document.build(story)
+
+    def footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(colors.HexColor("#64748b"))
+        canvas.drawCentredString(A4[0] / 2, 10 * mm, copyright_notice())
+        canvas.restoreState()
+
+    document.build(story, onFirstPage=footer, onLaterPages=footer)
 
     os.makedirs(settings.PDF_DIR, exist_ok=True)
     code = re.sub(

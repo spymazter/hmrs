@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import { BarChart3, Fingerprint, ShieldCheck, Wallet } from 'lucide-react'
+import { BarChart3, Eye, Fingerprint, ShieldCheck, Wallet } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { Notice } from '../components/ui'
+import { APP_BRAND, COPYRIGHT_NOTICE, INSTITUTION_NAME } from '../branding'
 
 export default function Login() {
   const { user, login } = useAuth()
@@ -31,10 +32,16 @@ export default function Login() {
   return (
     <div className="login-page">
       <div className="login-left">
-        <div className="login-brand"><span className="logo-mark"><Fingerprint size={23} /></span> HRMS</div>
+        <div className="login-brand">
+          <span className="logo-mark"><Eye size={23} /></span>
+          <div>
+            <strong>{APP_BRAND}</strong>
+            <small>{INSTITUTION_NAME}</small>
+          </div>
+        </div>
         <div className="login-hero">
           <h1>Attendance, people and payroll — in one place.</h1>
-          <p>Connect your eSSL / ZKTeco biometric device, track punch in and punch out automatically, and run payroll from a single, secure workspace.</p>
+          <p>Secure HR operations for {INSTITUTION_NAME}. Connect your eSSL / ZKTeco biometric device, track punch in and punch out automatically, and run payroll from a single workspace.</p>
           <div className="login-features">
             <span><Fingerprint size={13} /> Biometric sync</span>
             <span><BarChart3 size={13} /> Daily / weekly / monthly reports</span>
@@ -42,12 +49,19 @@ export default function Login() {
             <span><ShieldCheck size={13} /> Role groups</span>
           </div>
         </div>
-        <small>© {new Date().getFullYear()} HRMS. Built for modern workplaces.</small>
+        <small>{COPYRIGHT_NOTICE}</small>
       </div>
       <div className="login-right">
+        <div className="login-mobile-brand">
+          <span className="logo-mark"><Eye size={21} /></span>
+          <div>
+            <strong>{APP_BRAND}</strong>
+            <small>{INSTITUTION_NAME}</small>
+          </div>
+        </div>
         <div className="login-card">
           <h2>Welcome back</h2>
-          <p>Sign in to your HRMS account to continue.</p>
+          <p>Sign in to your {APP_BRAND} account to continue.</p>
           <Notice type="error">{error}</Notice>
           <form onSubmit={submit}>
             <div className="field">
@@ -63,6 +77,7 @@ export default function Login() {
             </button>
           </form>
         </div>
+        <div className="login-mobile-copyright">{COPYRIGHT_NOTICE}</div>
       </div>
     </div>
   )

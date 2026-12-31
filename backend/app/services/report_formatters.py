@@ -20,6 +20,9 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from app.branding import copyright_notice, organization_name
+from app.config import settings
+
 STATUS_FILLS = {
     "P": "DCFCE7", "present": "DCFCE7",
     "HD": "FEF3C7", "half_day": "FEF3C7", "MIS": "FEF3C7", "missed_punch": "FEF3C7",
@@ -298,7 +301,7 @@ def to_pdf_bytes(payload: dict) -> bytes:
     doc = SimpleDocTemplate(
         buffer, pagesize=page_size,
         leftMargin=12 * mm, rightMargin=12 * mm, topMargin=14 * mm, bottomMargin=16 * mm,
-        title=payload.get("title", "Advanced attendance report"), author="HRMS",
+        title=payload.get("title", "Advanced attendance report"), author=settings.ORGANIZATION_NAME,
     )
     width = page_size[0] - 24 * mm
     styles = getSampleStyleSheet()
@@ -319,13 +322,14 @@ def to_pdf_bytes(payload: dict) -> bytes:
         canvas.rect(0, page_size[1] - 9 * mm, page_size[0], 9 * mm, stroke=0, fill=1)
         canvas.setFillColor(colors.white)
         canvas.setFont("Helvetica-Bold", 8)
-        canvas.drawString(12 * mm, page_size[1] - 6 * mm, "HRMS · TIME & ATTENDANCE")
+        canvas.drawString(12 * mm, page_size[1] - 6 * mm, f"{organization_name()} · TIME & ATTENDANCE")
         canvas.setFont("Helvetica", 7)
         canvas.drawRightString(page_size[0] - 12 * mm, page_size[1] - 6 * mm,
                                payload.get("title", "Advanced report"))
         canvas.setFillColor(colors.HexColor("#64748B"))
         canvas.setFont("Helvetica", 7)
         canvas.drawString(12 * mm, 7 * mm, "Prepared by: ____________________    Approved by: ____________________")
+        canvas.drawCentredString(page_size[0] / 2, 3.5 * mm, copyright_notice())
         canvas.drawRightString(page_size[0] - 12 * mm, 7 * mm, f"Page {document.page}")
         canvas.restoreState()
 

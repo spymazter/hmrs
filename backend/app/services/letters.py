@@ -6,12 +6,14 @@ import os
 import re
 from datetime import date, datetime
 
+from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 from sqlalchemy.orm import Session
 
+from app.branding import copyright_notice
 from app.config import settings
 from app.models import AppSetting, Employee, Letter, LetterTemplate
 from app.services.employee_documents import attach_letter_pdf
@@ -154,7 +156,7 @@ def build_pdf_bytes(body: str) -> bytes:
     document = SimpleDocTemplate(
         buffer, pagesize=A4, topMargin=20 * mm, bottomMargin=20 * mm,
         leftMargin=22 * mm, rightMargin=22 * mm,
-        title="HR letter", author="HRMS",
+        title="HR letter", author=settings.ORGANIZATION_NAME,
     )
     style = getSampleStyleSheet()["BodyText"]
     style.leading = 16
@@ -168,7 +170,14 @@ def build_pdf_bytes(body: str) -> bytes:
             story.append(Spacer(1, 5))
     if not story:
         story.append(Paragraph("&nbsp;", style))
-    document.build(story)
+    def footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(colors.HexColor("#64748b"))
+        canvas.drawCentredString(A4[0] / 2, 10 * mm, copyright_notice())
+        canvas.restoreState()
+
+    document.build(story, onFirstPage=footer, onLaterPages=footer)
     return buffer.getvalue()
 
 

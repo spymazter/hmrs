@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HRMS</string>
+    <string name="app_name">Vittala HRMS</string>
+    <string name="institution_name">Vittala International Institute of Ophthalmology</string>
     <string name="default_server_url" translatable="false">https://app.hrms.viio.org</string>
     <string name="offline_title">Unable to reach HRMS</string>
     <string name="offline_message">Check your internet connection and try again.</string>

@@ -2,7 +2,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    APP_NAME: str = "HRMS"
+    APP_NAME: str = "Vittala HRMS"
+    ORGANIZATION_NAME: str = "Vittala International Institute of Ophthalmology"
     APP_VERSION: str = "1.0.0"
     APP_COMMIT: str = "dev"
     SECRET_KEY: str = "please-change-this-secret-key-in-production"

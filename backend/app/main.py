@@ -53,8 +53,8 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="HRMS API",
-    description="HRMS with biometric attendance, reports, payroll and role-group access control",
+    title="Vittala HRMS API",
+    description="HRMS for Vittala International Institute of Ophthalmology with biometric attendance, reports, payroll and role-group access control",
     version=settings.APP_VERSION,
     lifespan=lifespan,
     docs_url="/api/docs",

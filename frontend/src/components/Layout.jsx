@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3, BriefcaseBusiness, Building2, CakeSlice, CalendarCheck2, CalendarRange, ChevronDown, ClipboardList,
-  Coffee, DatabaseBackup, FileBarChart, FileText, Fingerprint, History, LayoutDashboard, LogOut, MapPin, Megaphone, Menu, ScrollText, ShieldCheck, Star, UserCircle2, Users, Wallet, X, KeyRound,
+  Coffee, DatabaseBackup, Eye, FileBarChart, FileText, Fingerprint, History, LayoutDashboard, LogOut, MapPin, Megaphone, Menu, ScrollText, ShieldCheck, Star, UserCircle2, Users, Wallet, X, KeyRound,
 } from 'lucide-react'
 import api, { errorMessage } from '../api'
+import { APP_BRAND, COPYRIGHT_NOTICE, INSTITUTION_NAME } from '../branding'
 import { useAuth } from '../context/AuthContext'
 import { Modal, Field, Notice, SearchableSelect } from './ui'
 import BirthdayCelebration from './BirthdayCelebration'
@@ -99,7 +100,7 @@ export default function Layout() {
   const [onboardingError, setOnboardingError] = useState('')
   const [onboardingBusy, setOnboardingBusy] = useState(false)
 
-  const [title, subtitle] = TITLES[location.pathname] || ['HRMS', '']
+  const [title, subtitle] = TITLES[location.pathname] || [APP_BRAND, '']
 
   useEffect(() => {
     if (!needsOnboarding) return
@@ -155,8 +156,8 @@ export default function Layout() {
       {sidebarOpen && <div className="modal-backdrop" style={{ zIndex: 25 }} onClick={() => setSidebarOpen(false)} />}
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-logo">
-          <div className="logo-mark"><Fingerprint size={21} /></div>
-          <div><strong>HRMS</strong><small>Attendance & Payroll</small></div>
+          <div className="logo-mark"><Eye size={21} /></div>
+          <div><strong>{APP_BRAND}</strong><small>{INSTITUTION_NAME}</small></div>
           <button className="close-x" style={{ marginLeft: 'auto', color: '#fff' }} onClick={() => setSidebarOpen(false)}><X size={16} /></button>
         </div>
         {NAV.map((group) => {
@@ -180,7 +181,9 @@ export default function Layout() {
             </div>
           )
         })}
-        <div className="sidebar-footer">HRMS v1.0 · Biometric enabled</div>
+        <div className="sidebar-footer">
+          {COPYRIGHT_NOTICE}
+        </div>
       </aside>
 
       <div className="main">

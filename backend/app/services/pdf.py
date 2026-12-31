@@ -12,6 +12,7 @@ from reportlab.platypus import (
     Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
 )
 
+from app.branding import copyright_notice
 from app.config import settings
 from app.models import AppSetting
 from app.utils import round2
@@ -122,7 +123,7 @@ def generate_payslip_pdf(payslip, db) -> str:
     )
 
     company = _company_settings(db)
-    company_name = company.get("company_name") or "HRMS"
+    company_name = company.get("company_name") or settings.ORGANIZATION_NAME
     company_address = company.get("company_address") or ""
 
     doc = SimpleDocTemplate(
@@ -130,6 +131,7 @@ def generate_payslip_pdf(payslip, db) -> str:
         leftMargin=15 * mm, rightMargin=15 * mm,
         topMargin=15 * mm, bottomMargin=12 * mm,
         title=f"Salary Slip - {safe_code} - {period.name}",
+        author=settings.ORGANIZATION_NAME,
     )
 
     story = [Paragraph(_text(company_name), company_style)]
@@ -242,7 +244,14 @@ def generate_payslip_pdf(payslip, db) -> str:
             centered_small,
         ),
     ]
-    doc.build(story)
+    def footer(canvas, document):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(colors.HexColor("#64748b"))
+        canvas.drawCentredString(A4[0] / 2, 6 * mm, copyright_notice())
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
 
     payslip.pdf_filename = filename
     return filename

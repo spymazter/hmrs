@@ -549,8 +549,10 @@ def _seed_letter_templates() -> None:
     """Install starter letter templates once; HR/admin can edit them later."""
     with engine.begin() as connection:
         # Fill only missing letterhead values; never overwrite HR's edits.
+        from app.config import settings as app_settings
+
         for key, value in (
-            ("company_name", "HRMS"),
+            ("company_name", app_settings.ORGANIZATION_NAME),
             ("company_address", ""),
             ("signatory_name", ""),
             ("signatory_designation", "HR Manager"),
@@ -562,6 +564,14 @@ def _seed_letter_templates() -> None:
                 connection.execute(text(
                     "INSERT INTO app_settings (key, value, updated_at) "
                     "VALUES (:key, :value, CURRENT_TIMESTAMP)"
+                ), {"key": key, "value": value})
+            elif (
+                key == "company_name"
+                and str(existing[0] or "").strip().casefold() in ("", "hrms")
+            ):
+                connection.execute(text(
+                    "UPDATE app_settings SET value = :value, updated_at = CURRENT_TIMESTAMP "
+                    "WHERE key = :key"
                 ), {"key": key, "value": value})
 
         marker = connection.execute(text(
