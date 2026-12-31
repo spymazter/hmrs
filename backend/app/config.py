@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     # Browser session cookie: HttpOnly, Secure (HTTPS only), SameSite=Strict.
     SESSION_COOKIE_NAME: str = "hrms_session"
     SESSION_TIMEOUT_MINUTES: int = 15
+    # "Keep me signed in" sessions (used by the Android app / trusted devices).
+    REMEMBER_ME_DAYS: int = 30
     COOKIE_SECURE: bool = True
 
     # Automatic HTTPS renewal (Let's Encrypt TLS-ALPN-01 via lego).

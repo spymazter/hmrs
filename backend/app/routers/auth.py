@@ -9,7 +9,7 @@ from app.auth import (
 )
 from app.database import get_db
 from app.models import Employee, User
-from app.schemas import ChangePasswordRequest, LoginRequest, OnboardingRequest
+from app.schemas import ChangePasswordRequest, LoginRequest, OnboardingRequest, RefreshRequest
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -23,11 +23,13 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
         raise HTTPException(status_code=403, detail="This account has been disabled")
     user.last_login = datetime.now()
     db.commit()
-    token = create_access_token(user.id)
-    set_session_cookie(response, token)
+    remember = bool(payload.remember)
+    token = create_access_token(user.id, remember=remember)
+    set_session_cookie(response, token, remember=remember)
     return {
         "access_token": token,
         "token_type": "bearer",
+        "remember": remember,
         "user": user_to_dict(user),
     }
 
@@ -38,13 +40,19 @@ def me(user: User = Depends(get_current_user)):
 
 
 @router.post("/refresh")
-def refresh(response: Response, user: User = Depends(get_current_user)):
-    """Extend the session by 15 minutes on user activity."""
-    token = create_access_token(user.id)
-    set_session_cookie(response, token)
+def refresh(
+    response: Response,
+    user: User = Depends(get_current_user),
+    payload: RefreshRequest | None = None,
+):
+    """Extend the session on user activity (15 minutes or 30 days if remembered)."""
+    remember = bool(payload.remember) if payload else False
+    token = create_access_token(user.id, remember=remember)
+    set_session_cookie(response, token, remember=remember)
     return {
         "access_token": token,
         "token_type": "bearer",
+        "remember": remember,
         "user": user_to_dict(user),
     }
 

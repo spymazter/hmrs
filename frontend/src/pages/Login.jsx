@@ -8,9 +8,12 @@ import { Notice } from '../components/ui'
 import { APP_BRAND, COPYRIGHT_NOTICE, INSTITUTION_NAME } from '../branding'
 
 export default function Login() {
-  const { user, login } = useAuth()
+  const { user, login, defaultRemember } = useAuth()
   const navigate = useNavigate()
-  const [form, setForm] = useState({ username: '', password: '' })
+  const [form, setForm] = useState(() => ({
+    username: localStorage.getItem('hrms_last_username') || '', password: '',
+  }))
+  const [remember, setRemember] = useState(() => defaultRemember())
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -22,7 +25,7 @@ export default function Login() {
     setBusy(true)
     setError('')
     try {
-      const loggedIn = await login(form.username, form.password)
+      const loggedIn = await login(form.username, form.password, remember)
       const roles = loggedIn.effective_roles || loggedIn.roles || []
       navigate(roles.length === 1 && roles[0].name === 'Employee' ? '/portal' : '/', { replace: true })
     } catch (err) {
@@ -113,6 +116,13 @@ export default function Login() {
                 </button>
               </div>
             </div>
+            <label className="login-remember">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+              <span>
+                <strong>Keep me signed in</strong>
+                <small>Recommended for the Android app · don't use on shared computers</small>
+              </span>
+            </label>
             <button className="btn btn-primary login-submit" disabled={busy} aria-busy={busy}>
               {busy ? 'Signing in…' : <>Sign in <ArrowRight size={16} aria-hidden="true" /></>}
             </button>

@@ -25,17 +25,31 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(minutes=settings.SESSION_TIMEOUT_MINUTES)
-    payload = {"sub": str(user_id), "exp": expire, "iat": datetime.now(timezone.utc)}
+def create_access_token(user_id: int, remember: bool = False) -> str:
+    if remember:
+        expire = datetime.now(timezone.utc) + timedelta(days=settings.REMEMBER_ME_DAYS)
+    else:
+        expire = datetime.now(timezone.utc) + timedelta(minutes=settings.SESSION_TIMEOUT_MINUTES)
+    payload = {
+        "sub": str(user_id),
+        "exp": expire,
+        "iat": datetime.now(timezone.utc),
+        "remember": bool(remember),
+    }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
 
 
-def set_session_cookie(response: Response, token: str) -> None:
+def session_max_age(remember: bool = False) -> int:
+    if remember:
+        return settings.REMEMBER_ME_DAYS * 24 * 60 * 60
+    return settings.SESSION_TIMEOUT_MINUTES * 60
+
+
+def set_session_cookie(response: Response, token: str, remember: bool = False) -> None:
     response.set_cookie(
         key=settings.SESSION_COOKIE_NAME,
         value=token,
-        max_age=settings.SESSION_TIMEOUT_MINUTES * 60,
+        max_age=session_max_age(remember),
         httponly=True,
         secure=settings.COOKIE_SECURE,
         samesite="strict",

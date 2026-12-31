@@ -4,10 +4,19 @@ import api from '../api'
 const AuthContext = createContext(null)
 const SESSION_IDLE_MS = 15 * 60 * 1000
 const REFRESH_THROTTLE_MS = 60 * 1000
+const REMEMBER_KEY = 'hrms_remember'
+
+function defaultRemember() {
+  const saved = localStorage.getItem(REMEMBER_KEY)
+  if (saved !== null) return saved === '1'
+  // The native Android wrapper defaults to a remembered session for app-like UX.
+  return typeof navigator !== 'undefined' && /HRMSAndroid/i.test(navigator.userAgent)
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [remember, setRemember] = useState(() => defaultRemember())
 
   useEffect(() => {
     // Remove any legacy token left from the previous localStorage auth scheme.
@@ -18,8 +27,12 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false))
   }, [])
 
-  const login = async (username, password) => {
-    const res = await api.post('/auth/login', { username, password })
+  const login = async (username, password, shouldRemember = false) => {
+    const res = await api.post('/auth/login', { username, password, remember: Boolean(shouldRemember) })
+    const remembered = Boolean(res.data?.remember)
+    localStorage.setItem(REMEMBER_KEY, remembered ? '1' : '0')
+    localStorage.setItem('hrms_last_username', username)
+    setRemember(remembered)
     setUser(res.data.user)
     return res.data.user
   }
@@ -31,6 +44,7 @@ export function AuthProvider({ children }) {
       // Cookie expiry/server-side logout still applies; clear client state anyway.
     }
     localStorage.removeItem('hrms_token')
+    localStorage.removeItem(REMEMBER_KEY)
     setUser(null)
   }, [])
 
@@ -43,6 +57,7 @@ export function AuthProvider({ children }) {
 
     const resetTimer = () => {
       clearTimeout(idleTimer)
+      if (remember) return
       idleTimer = setTimeout(() => { logout() }, SESSION_IDLE_MS)
     }
 
@@ -54,7 +69,7 @@ export function AuthProvider({ children }) {
       if (now - lastRefresh > REFRESH_THROTTLE_MS && !refreshing) {
         lastRefresh = now
         refreshing = true
-        api.post('/auth/refresh')
+        api.post('/auth/refresh', { remember })
           .then((res) => { if (res.data?.user) setUser(res.data.user) })
           .catch((err) => { if (err.response?.status === 401) setUser(null) })
           .finally(() => { refreshing = false })
@@ -68,7 +83,7 @@ export function AuthProvider({ children }) {
       clearTimeout(idleTimer)
       events.forEach((name) => window.removeEventListener(name, onActivity))
     }
-  }, [user?.id, logout])
+  }, [user?.id, logout, remember])
 
   const refreshUser = async () => {
     try {
@@ -81,7 +96,7 @@ export function AuthProvider({ children }) {
   const has = (...codes) => Boolean(user && codes.some((code) => user.permissions.includes(code)))
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, has, refreshUser, setUser }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, has, refreshUser, setUser, remember, defaultRemember }}>
       {children}
     </AuthContext.Provider>
   )

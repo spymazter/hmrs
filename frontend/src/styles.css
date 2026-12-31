@@ -829,3 +829,14 @@ body { overscroll-behavior-y: contain; }
   }
   .login-card, .login-mobile-brand, .login-orb { animation: none !important; }
 }
+
+
+.login-remember {
+  display: flex; align-items: flex-start; gap: 10px; margin: 2px 0 16px;
+  padding: 10px 12px; border-radius: 12px; background: #F4FBFA;
+  border: 1px solid rgba(15, 118, 110, .12); cursor: pointer;
+}
+.login-remember input { margin-top: 2px; accent-color: #0F766E; width: 17px; height: 17px; flex-shrink: 0; }
+.login-remember span { display: flex; flex-direction: column; gap: 2px; }
+.login-remember strong { font-size: 12px; font-weight: 800; color: #0B3B3F; }
+.login-remember small { font-size: 10.5px; color: #64748b; line-height: 1.4; }

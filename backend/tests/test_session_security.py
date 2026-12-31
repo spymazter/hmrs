@@ -10,7 +10,7 @@ from app import auth as auth_module
 from app.auth import hash_password, create_access_token, get_current_user
 from app.models import User
 from app.routers import auth as auth_router
-from app.schemas import LoginRequest
+from app.schemas import LoginRequest, RefreshRequest
 from conftest import sample_db
 
 
@@ -90,3 +90,38 @@ def test_https_nginx_config_sets_hsts_header(monkeypatch, tmp_path):
     assert "Strict-Transport-Security" in config
     assert "max-age=31536000" in config
     assert "X-Content-Type-Options" in config
+
+
+def test_remember_me_sets_30_day_cookie_and_renews_with_remember(monkeypatch):
+    monkeypatch.setattr(auth_module.settings, "COOKIE_SECURE", True)
+    monkeypatch.setattr(auth_module.settings, "REMEMBER_ME_DAYS", 30)
+    _, Session = sample_db()
+    db = Session()
+    try:
+        user = _user(db)
+        response = Response()
+        data = auth_router.login(
+            LoginRequest(username="cookieuser", password="secret", remember=True),
+            response, db,
+        )
+        payload = jwt.decode(data["access_token"], auth_module.settings.SECRET_KEY, algorithms=["HS256"])
+        assert payload["remember"] is True
+        assert 30 * 24 * 3600 - 30 <= payload["exp"] - payload["iat"] <= 30 * 24 * 3600 + 30
+        cookie = response.headers.get("set-cookie", "").lower()
+        assert "max-age=2592000" in cookie
+        assert "httponly" in cookie and "secure" in cookie and "samesite=strict" in cookie
+
+        refreshed = Response()
+        refreshed_data = auth_router.refresh(
+            refreshed, user, RefreshRequest(remember=True),
+        )
+        assert refreshed_data["remember"] is True
+        refresh_cookie = refreshed.headers.get("set-cookie", "").lower()
+        assert "max-age=2592000" in refresh_cookie
+
+        normal = Response()
+        normal_data = auth_router.refresh(normal, user)
+        assert normal_data["remember"] is False
+        assert "max-age=900" in normal.headers.get("set-cookie", "").lower()
+    finally:
+        db.close()

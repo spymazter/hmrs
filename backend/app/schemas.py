@@ -12,6 +12,11 @@ class ORMBase(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str
+    remember: bool = False
+
+
+class RefreshRequest(BaseModel):
+    remember: bool = False
 
 
 class ChangePasswordRequest(BaseModel):
