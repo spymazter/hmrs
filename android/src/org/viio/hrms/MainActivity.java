@@ -70,6 +70,17 @@ public class MainActivity extends Activity {
     private View splashView;
     private TextView errorMessage;
     private boolean splashHidden = false;
+    private final Handler cookieFlushHandler = new Handler(Looper.getMainLooper());
+    private final Runnable cookieFlushRunnable = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                CookieManager.getInstance().flush();
+            } catch (Exception ignored) {
+            }
+            cookieFlushHandler.postDelayed(this, 2000);
+        }
+    };
     private ValueCallback<Uri[]> filePathCallback;
     private String serverHost;
 
@@ -300,13 +311,22 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        cookieFlushHandler.removeCallbacks(cookieFlushRunnable);
+        cookieFlushHandler.post(cookieFlushRunnable);
+    }
+
+    @Override
     protected void onPause() {
+        cookieFlushHandler.removeCallbacks(cookieFlushRunnable);
         CookieManager.getInstance().flush();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        cookieFlushHandler.removeCallbacks(cookieFlushRunnable);
         CookieManager.getInstance().flush();
         if (webView != null) {
             webView.destroy();
