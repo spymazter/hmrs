@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.auth import get_current_user, is_admin, is_hr
+from app.auth import can, get_current_user, is_admin, is_hr
 from app.config import settings
 from app.database import get_db
 from app.models import Employee, User
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/notifications", tags=["Notifications"])
 def _contract_notifications(db: Session, user: User) -> list[dict]:
     today = date.today()
     window_end = today + timedelta(days=settings.CONTRACT_RENEWAL_NOTICE_DAYS)
-    can_view_all = is_admin(user) or is_hr(user)
+    can_view_all = is_admin(user) or is_hr(user) or can(user, "leave.final_approve")
     own_id = user.employee_id
     rows = (
         db.query(Employee)

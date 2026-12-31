@@ -79,6 +79,14 @@ def test_contract_renewal_notifications_are_visible_to_employee_and_hr():
         assert {row["employee_id"] for row in hr["items"]} == {due.id, expired.id}
         assert future.id not in {row["employee_id"] for row in hr["items"]}
         assert permanent.id not in {row["employee_id"] for row in hr["items"]}
+
+        super_user = _user(
+            db, "super-contract", role_name="SuperManagerView",
+            permissions=["leave.final_approve"],
+        )
+        super_view = notifications.list_notifications(db, super_user)
+        assert super_view["count"] == 2
+        assert {row["employee_id"] for row in super_view["items"]} == {due.id, expired.id}
     finally:
         db.close()
 
