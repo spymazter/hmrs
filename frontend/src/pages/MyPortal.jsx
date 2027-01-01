@@ -8,7 +8,7 @@ import BirthdayAmbience, { isBirthdayToday } from '../components/BirthdayAmbienc
 import { DOCUMENT_SIZE_MB, prepareDocument } from '../utils/documentUpload'
 import {
   Badge, Card, DataTable, Field, Modal, Notice, PageHead, SearchableSelect, Stat,
-  fmtTime, todayStr,
+  todayStr,
 } from '../components/ui'
 
 const GENDER_OPTIONS = ['Male', 'Female'].map((v) => ({ value: v, label: v }))
@@ -256,9 +256,6 @@ export default function MyPortal() {
           <div className="toolbar"><div className="field-inline"><label>From</label><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 160 }} /></div></div>
           <DataTable rows={attendance} emptyText="No attendance records" columns={[
             { label: 'Date', render: (r) => <span className="strong">{r.record_date}</span> },
-            { label: 'In', render: (r) => <span className="mono">{fmtTime(r.check_in)}</span> },
-            { label: 'Out', render: (r) => <span className="mono">{fmtTime(r.check_out)}</span> },
-            { label: 'Hours', render: (r) => <span className="mono">{r.total_hours}</span> },
             { label: 'Status', render: (r) => <Badge status={r.status} /> },
           ]} />
         </Card>
