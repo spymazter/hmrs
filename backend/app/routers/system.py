@@ -401,6 +401,8 @@ def system_stats(db: Session = Depends(get_db), _=Depends(require_admin)):
             "shm_bytes": shm.stat().st_size if shm.exists() else 0,
             "table_counts": counts,
             "backup_count": len(_list_backups()),
+            "backup_retention_days": settings.BACKUP_RETENTION_DAYS,
+            "backup_schedule": f"Daily at {settings.BACKUP_HOUR:02d}:{settings.BACKUP_MINUTE:02d}",
         },
         "scheduler": {
             "running": bool(scheduler_service._scheduler and scheduler_service._scheduler.running),
@@ -681,66 +683,14 @@ def list_backups(_=Depends(require_admin)):
 @router.post("/backups", status_code=201)
 def create_backup(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     """Create a consistent online snapshot including uploaded files and PDFs."""
-    db_file = _database_path()
-    if not db_file.is_file():
-        raise HTTPException(404, "Database file not found")
-    target = _new_backup_target()
-    stamp = time.time_ns()
-    snapshot = target.with_name(f".{target.name}.{stamp}.db")
-    temp_archive = target.with_name(f".{target.name}.{stamp}.tmp")
+    from app.services.backups import create_backup_archive
 
-    source = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
     try:
-        destination = sqlite3.connect(str(snapshot))
-        try:
-            source.backup(destination)
-        finally:
-            destination.close()
-        file_counts: dict[str, int] = {}
-        with zipfile.ZipFile(temp_archive, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.write(snapshot, arcname="hrms.db")
-            for label, directory in _asset_directories():
-                count = 0
-                if directory.is_dir():
-                    for root, dirs, files in os.walk(directory):
-                        dirs.sort()
-                        for filename in sorted(files):
-                            file_path = Path(root) / filename
-                            if not file_path.is_file():
-                                continue
-                            relative = file_path.relative_to(directory).as_posix()
-                            archive.write(file_path, arcname=f"files/{label}/{relative}")
-                            count += 1
-                file_counts[label] = count
-            archive.writestr(
-                "manifest.json",
-                json.dumps({
-                    "format": "hrms-backup-v1",
-                    "created_at": datetime.now().isoformat(timespec="seconds"),
-                    "database": "hrms.db",
-                    "file_counts": file_counts,
-                }, indent=2),
-            )
-        os.replace(temp_archive, target)
+        return create_backup_archive(db, admin_id=admin.id, trigger="manual")
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
     except (sqlite3.Error, OSError) as exc:
-        target.unlink(missing_ok=True)
         raise HTTPException(500, f"Backup failed: {exc}") from exc
-    finally:
-        source.close()
-        snapshot.unlink(missing_ok=True)
-        temp_archive.unlink(missing_ok=True)
-
-    info = _backup_info(target)
-    db.add(AuditLog(
-        user_id=admin.id, action="system.backup.create", entity="system",
-        details={
-            "filename": target.name,
-            "size_bytes": info["size_bytes"],
-            "file_counts": file_counts,
-        },
-    ))
-    db.commit()
-    return info
 
 
 @router.get("/backups/{filename}/download")

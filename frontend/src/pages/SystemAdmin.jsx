@@ -336,7 +336,7 @@ export default function SystemAdmin() {
         </>}
       </Card>
 
-      <Card title="Database & backups" subtitle="Consistent online backups of the SQLite database, uploaded documents and generated PDFs · restore a server archive or legacy .db file"
+      <Card title="Database & backups" subtitle={`Automatic daily backup at 00:00 · retain ${stats?.database?.backup_retention_days ?? 7} days · consistent online backups of the database, uploaded documents and PDFs`}
         actions={<div className="row-actions">
           <button className="btn btn-outline btn-sm" onClick={() => fileRestoreRef.current?.click()} disabled={!!busy}>
             <Upload size={14} /> Restore from file
@@ -355,6 +355,8 @@ export default function SystemAdmin() {
           <div><span>Salary slips</span><strong>{db.table_counts.payslips ?? '—'}</strong></div>
           <div><span>Host uptime</span><strong>{duration(stats.host_uptime_seconds)}</strong></div>
           <div><span>Scheduler</span><strong>{stats.scheduler?.running ? 'Running' : 'Stopped'}</strong></div>
+          <div><span>Auto backup</span><strong>{db.backup_schedule || 'Daily at 00:00'}</strong></div>
+          <div><span>Backup retention</span><strong>{db.backup_retention_days ?? 7} days</strong></div>
         </div>}
         <DataTable rows={backups} emptyText="No backups yet — click Take backup to create one" columns={[
           { label: 'Backup file', render: (r) => <span className="strong">{r.filename}</span> },

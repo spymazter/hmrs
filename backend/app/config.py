@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     # the normal sync or recompute flows.
     LOG_RETENTION_DAYS: int = 365
 
+    # Automatic daily database backup at local 00:00 and age-based retention.
+    BACKUP_RETENTION_DAYS: int = 7
+    BACKUP_HOUR: int = 0
+    BACKUP_MINUTE: int = 0
+
     # Advanced attendance engine defaults.  These can be overridden at runtime
     # from the Attendance → Advanced reports → Engine settings panel.
     PAIRING_MODE: str = "strict"  # strict | first_last

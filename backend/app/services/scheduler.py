@@ -1,4 +1,6 @@
+import os
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -59,6 +61,15 @@ def scheduled_email_reports():
         return []
 
 
+def scheduled_daily_backup():
+    """Create the daily 00:00 backup and remove backups older than retention."""
+    try:
+        from app.services.backups import scheduled_daily_backup as run_backup
+        return run_backup()
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None and _scheduler.running:
@@ -87,6 +98,18 @@ def start_scheduler():
         id="email-report-scheduler",
         replace_existing=True,
         next_run_time=datetime.now() + timedelta(seconds=30),
+        max_instances=1,
+        coalesce=True,
+    )
+    local_tz = ZoneInfo(os.environ.get("TZ") or "Asia/Kolkata")
+    _scheduler.add_job(
+        scheduled_daily_backup,
+        trigger="cron",
+        hour=settings.BACKUP_HOUR,
+        minute=settings.BACKUP_MINUTE,
+        timezone=local_tz,
+        id="daily-backup",
+        replace_existing=True,
         max_instances=1,
         coalesce=True,
     )
