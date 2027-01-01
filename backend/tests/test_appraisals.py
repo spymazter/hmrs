@@ -98,7 +98,7 @@ def _setup_people(db):
 
 
 def _cycle(db, people, start=None, end=None, name="Annual appraisal"):
-    start = start or (date.today() - timedelta(days=1))
+    start = start or date.today()
     end = end or (date.today() + timedelta(days=5))
     return router.create_cycle(
         AppraisalCycleCreate(name=name, from_date=start, to_date=end),

@@ -19,6 +19,7 @@ from app.schemas import (
     RestrictedHolidayOut,
 )
 from app.services.attendance import recompute_records, refresh_holiday_reports
+from app.services.leave_reports import build_ready_reckoner, build_ready_reckoner_xlsx
 from app.services.leave_workflow import (
     can_apply_for, code_for, leave_balances, leave_type_by_code, log_action,
     manager_approve, final_approve, reject_leave, validate_application,
@@ -182,6 +183,28 @@ def _visible(db: Session, user: User, employee_id: int | None) -> None:
     ids = visible_employee_ids(db, user)
     if ids is not None and employee_id not in ids:
         raise HTTPException(403, "You do not have access to this employee's leave data")
+
+
+@router.get("/ready-reckoner")
+def ready_reckoner(
+    year: int = Query(default_factory=lambda: date.today().year),
+    file_format: str = Query("json", alias="format", pattern="^(json|xlsx)$"),
+    db: Session = Depends(get_db),
+    _=Depends(require("leave.quota.manage", "leave.final_approve")),
+):
+    """HR Ready Reckoner leave summary across all employees, with Excel export."""
+    try:
+        data = build_ready_reckoner(db, year)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if file_format == "xlsx":
+        filename = f"VIIO_HR_Ready_Reckoner_Leave_Summary_{year}.xlsx"
+        return Response(
+            content=build_ready_reckoner_xlsx(data),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    return data
 
 
 @router.get("/requests", response_model=list[LeaveRequestOut])

@@ -212,6 +212,7 @@ class Employee(Base):
     date_of_joining = Column(Date)
     employment_type = Column(String(30), default="Permanent")  # Permanent / Contract
     contract_end_date = Column(Date)
+    staff_category = Column(String(30), default="Employee")  # Employee / Consultant
     status = Column(String(30), default="active")  # active / inactive / left
     device_user_id = Column(String(50), unique=True, index=True)
     department_id = Column(Integer, ForeignKey("departments.id"))

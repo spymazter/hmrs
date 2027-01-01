@@ -19,7 +19,7 @@ const HR_FIELDS = [
 
 const EMPTY = {
   employee_code: '', first_name: '', last_name: '', email: '', phone: '',
-  gender: '', date_of_birth: '', date_of_joining: todayStr(), employment_type: 'Permanent', contract_end_date: '', status: 'active', device_user_id: '',
+  gender: '', date_of_birth: '', date_of_joining: todayStr(), employment_type: 'Permanent', contract_end_date: '', staff_category: 'Employee', status: 'active', device_user_id: '',
   department_id: '', designation_id: '', shift_id: '', shift_group_id: '', location_id: '', manager_id: '',
   nominee_name: '', nominee_relationship: '',
   ctc: '', probation_months: '', confirmation_date: '', father_or_spouse_name: '',
@@ -116,7 +116,7 @@ export default function Employees() {
   const openNew = () => { setEditing(null); setForm(EMPTY); setModal(true) }
   const openEdit = (row) => {
     setEditing(row.id)
-    setForm({ ...EMPTY, ...row, employment_type: row.employment_type || 'Permanent', contract_end_date: row.contract_end_date || '', department_id: row.department_id || '', designation_id: row.designation_id || '', shift_id: row.shift_id || '', shift_group_id: row.shift_group_id || '', location_id: row.location_id || '', manager_id: row.manager_id || '', date_of_joining: row.date_of_joining || '' })
+    setForm({ ...EMPTY, ...row, employment_type: row.employment_type || 'Permanent', contract_end_date: row.contract_end_date || '', staff_category: row.staff_category || 'Employee', department_id: row.department_id || '', designation_id: row.designation_id || '', shift_id: row.shift_id || '', shift_group_id: row.shift_group_id || '', location_id: row.location_id || '', manager_id: row.manager_id || '', date_of_joining: row.date_of_joining || '' })
     setModal(true)
   }
 
@@ -242,6 +242,14 @@ export default function Employees() {
               <Field label="Bank IFSC"><input value={form.bank_ifsc || ''} onChange={(e) => setForm({ ...form, bank_ifsc: e.target.value })} placeholder="—" /></Field>
             </>
           )}
+          <Field label="Staff category">
+            <SearchableSelect
+              value={form.staff_category || 'Employee'}
+              onChange={(v) => setForm({ ...form, staff_category: v })}
+              options={[{ value: 'Employee', label: 'Employee' }, { value: 'Consultant', label: 'Consultant' }]}
+              clearable={false}
+            />
+          </Field>
           <Field label="Employment type">
             <SearchableSelect
               value={form.employment_type || 'Permanent'}

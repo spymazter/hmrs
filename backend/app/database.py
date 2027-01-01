@@ -69,6 +69,7 @@ _COLUMN_MIGRATIONS = {
         "bank_ifsc": "VARCHAR(20)",
         "employment_type": "VARCHAR(30) DEFAULT 'Permanent'",
         "contract_end_date": "DATE",
+        "staff_category": "VARCHAR(30) DEFAULT 'Employee'",
     },
     "letters": {
         "body_snapshot": "TEXT",
@@ -668,6 +669,7 @@ def run_migrations() -> None:
     """Add new columns to an existing database without recreating tables."""
     inspector = inspect(engine)
     added_profile_column = False
+    added_staff_category = False
 
     for table, columns in _COLUMN_MIGRATIONS.items():
         existing = {column["name"] for column in inspector.get_columns(table)}
@@ -679,6 +681,8 @@ def run_migrations() -> None:
             existing.add(name)
             if table == "users" and name == "profile_completed":
                 added_profile_column = True
+            if table == "employees" and name == "staff_category":
+                added_staff_category = True
 
     if added_profile_column:
         # Accounts that existed before onboarding was introduced are already
@@ -699,6 +703,16 @@ def run_migrations() -> None:
             "UPDATE employees SET employment_type = 'Permanent' "
             "WHERE employment_type IS NULL OR trim(employment_type) = ''"
         ))
+        connection.execute(text(
+            "UPDATE employees SET staff_category = 'Employee' "
+            "WHERE staff_category IS NULL OR trim(staff_category) = ''"
+        ))
+        if added_staff_category:
+            connection.execute(text(
+                "UPDATE employees SET staff_category = 'Consultant' WHERE "
+                "designation_id IN (SELECT id FROM designations WHERE lower(name) LIKE '%consultant%') "
+                "OR department_id IN (SELECT id FROM departments WHERE lower(name) LIKE '%consultant%')"
+            ))
 
     _migrate_identity_reservations()
     _grant_document_permissions()

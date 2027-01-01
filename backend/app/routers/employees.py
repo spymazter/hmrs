@@ -25,7 +25,7 @@ EMPLOYEE_EXPORT_HEADERS = [
     "Address", "Date of Joining", "Status", "Department", "Designation", "Shift",
     "Shift Group", "Location", "Reporting Manager", "Created At",
     "Nominee Name", "Nominee Relationship",
-    "Employment Type", "Contract End Date",
+    "Employment Type", "Contract End Date", "Category",
 ]
 
 
@@ -59,6 +59,7 @@ def _employee_export_row(employee: Employee) -> dict:
         employee.nominee_relationship,
         employee.employment_type or "Permanent",
         employee.contract_end_date,
+        employee.staff_category or "Employee",
     ]
     return {
         header: _export_value(value)
@@ -279,6 +280,13 @@ def birthday_portal(
     }
 
 
+def _normalize_category(value):
+    category = str(value or "Employee").strip().title()
+    if category not in ("Employee", "Consultant"):
+        raise HTTPException(400, "Staff category must be Employee or Consultant")
+    return category
+
+
 def _normalize_employment(employment_type, contract_end_date):
     value = str(employment_type or "Permanent").strip().title()
     if value not in ("Permanent", "Contract"):
@@ -294,6 +302,7 @@ def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db), _=De
     data["employment_type"], data["contract_end_date"] = _normalize_employment(
         data.get("employment_type"), data.get("contract_end_date"),
     )
+    data["staff_category"] = _normalize_category(data.get("staff_category"))
     if db.query(Employee).filter(Employee.employee_code == data["employee_code"]).first():
         raise HTTPException(400, "Employee code already exists")
     if data.get("device_user_id") and db.query(Employee).filter(Employee.device_user_id == data["device_user_id"]).first():
@@ -356,6 +365,8 @@ def update_employee(
         )
         changes["employment_type"] = next_type
         changes["contract_end_date"] = next_end
+    if "staff_category" in changes:
+        changes["staff_category"] = _normalize_category(changes["staff_category"])
     for key, value in changes.items():
         setattr(employee, key, value)
     try:

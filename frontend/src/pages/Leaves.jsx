@@ -18,6 +18,7 @@ export default function Leaves() {
   const isHR = has('leave.verify') || has('leave.quota.manage') || user?.is_admin
   const isManager = has('leave.manager_approve') || user?.is_admin
   const isFinal = has('leave.final_approve') || user?.is_admin
+  const canViewReckoner = has('leave.quota.manage', 'leave.final_approve') || user?.is_admin
 
   const [rows, setRows] = useState([])
   const [types, setTypes] = useState([])
@@ -39,6 +40,8 @@ export default function Leaves() {
   const [ghListFile, setGhListFile] = useState(null)
   const [refreshingReports, setRefreshingReports] = useState(false)
   const [holidayListsOpen, setHolidayListsOpen] = useState(false)
+  const [reckoner, setReckoner] = useState(null)
+  const [reckonerBusy, setReckonerBusy] = useState(false)
   const [form, setForm] = useState({ employee_id: user?.employee_id || '', leave_type_id: '', from_date: todayStr(), to_date: todayStr(), reason: '', is_full_day: true, restricted_holiday_id: '' })
   const [quotaForm, setQuotaForm] = useState({ employee_id: '', leave_type_id: '', days: '' })
   const [rhForm, setRhForm] = useState({ holiday_date: '', name: '', reason: '' })
@@ -57,6 +60,20 @@ export default function Leaves() {
   }
 
   useEffect(() => { load() }, [year, user?.id])
+
+  useEffect(() => {
+    if (!canViewReckoner) {
+      setReckoner(null)
+      return undefined
+    }
+    let active = true
+    setReckonerBusy(true)
+    api.get(`/leaves/ready-reckoner?year=${year}`)
+      .then((r) => { if (active) setReckoner(r.data) })
+      .catch((err) => { if (active) setError(errorMessage(err)) })
+      .finally(() => { if (active) setReckonerBusy(false) })
+    return () => { active = false }
+  }, [year, user?.id, canViewReckoner])
 
   useEffect(() => {
     const employeeId = Number(balanceEmployeeId || user?.employee_id || 0)
@@ -276,6 +293,54 @@ export default function Leaves() {
           )}
         </Card>
       </div>
+
+      {canViewReckoner && (
+        <Card
+          title="HR Ready Reckoner — leave summary"
+          subtitle={`All employees and consultants · CL / EL / RH entitlements, approved leave taken and balances for ${year}`}
+          style={{ marginBottom: 16 }}
+          actions={<div className="row-actions">
+            <button className="btn btn-outline btn-sm" onClick={() => {
+              setReckonerBusy(true)
+              api.get(`/leaves/ready-reckoner?year=${year}`)
+                .then((r) => setReckoner(r.data))
+                .catch((err) => setError(errorMessage(err)))
+                .finally(() => setReckonerBusy(false))
+            }} disabled={reckonerBusy}><RefreshCw size={14} /> Refresh</button>
+            <button className="btn btn-primary btn-sm" onClick={() => downloadTemplate(
+              `/leaves/ready-reckoner?year=${year}&format=xlsx`,
+              `VIIO_HR_Ready_Reckoner_Leave_Summary_${year}.xlsx`,
+            )}><Download size={14} /> Download Excel</button>
+          </div>}
+        >
+          {reckonerBusy && !reckoner ? <div className="loader">Building Ready Reckoner…</div> : (
+            <DataTable
+              rows={reckoner?.summary || []}
+              emptyText="No employees found for this year"
+              columns={[
+                { label: 'Staff ID', render: (r) => <span className="strong">{r.staff_id}</span> },
+                { label: 'Full Name', render: (r) => r.full_name },
+                { label: 'Category', render: (r) => <Badge status={r.category === 'Consultant' ? 'info' : 'active'}>{r.category}</Badge> },
+                { label: 'Department', render: (r) => r.department || '—' },
+                { label: 'CL Entitled', render: (r) => r.cl_entitled },
+                { label: 'CL Taken', render: (r) => r.cl_taken },
+                { label: 'CL Balance', render: (r) => <span className="strong">{r.cl_balance}</span> },
+                { label: 'EL Entitled', render: (r) => r.el_entitled },
+                { label: 'EL Taken', render: (r) => r.el_taken },
+                { label: 'EL Balance', render: (r) => <span className="strong">{r.el_balance}</span> },
+                { label: 'RH Entitled', render: (r) => r.rh_entitled },
+                { label: 'RH Taken', render: (r) => r.rh_taken },
+                { label: 'RH Balance', render: (r) => <span className="strong">{r.rh_balance}</span> },
+                { label: 'Overall Status', render: (r) => <Badge status={r.overall_status === 'Active' ? 'approved' : 'inactive'}>{r.overall_status}</Badge> },
+              ]}
+            />
+          )}
+          <div className="muted" style={{ fontSize: 11.5, marginTop: 12, lineHeight: 1.6 }}>
+            Excel export includes <strong>Employee Master</strong>, <strong>Leave Register</strong> and <strong>Leave Summary</strong> sheets.
+            Balance shown here = entitlement − approved leave taken. Pending requests are not deducted in this report.
+          </div>
+        </Card>
+      )}
 
       {isHR && (
         <>
