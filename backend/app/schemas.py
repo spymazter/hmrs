@@ -642,6 +642,7 @@ class LeaveBalanceOut(BaseModel):
     pending: float
     remaining: float
     source: str = "default"
+    unlimited: bool = False
 
 
 class RestrictedHolidayIn(BaseModel):

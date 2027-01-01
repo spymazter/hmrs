@@ -392,6 +392,35 @@ def _grant_leave_permissions() -> None:
                 )
 
 
+def _normalize_leave_policy_defaults() -> None:
+    """Keep leave defaults aligned with current policy on every startup.
+
+    - LOP has no fixed annual cap (legacy installs had max_days_per_year=30).
+    - Current-year global quotas exist for CL 12, EL 18, RH 2 and LOP 0.
+    """
+    with engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE leave_types SET max_days_per_year = 0 WHERE code = 'LOP'"
+        ))
+        connection.execute(text(
+            "UPDATE leave_quotas SET days = 0 WHERE leave_type_id IN "
+            "(SELECT id FROM leave_types WHERE code = 'LOP')"
+        ))
+        year = date.today().year
+        for code, quota in (("CL", 12), ("EL", 18), ("RH", 2), ("LOP", 0)):
+            row = connection.execute(
+                text("SELECT id FROM leave_types WHERE code = :code AND is_active = 1"),
+                {"code": code},
+            ).first()
+            if not row:
+                continue
+            connection.execute(text(
+                "INSERT INTO leave_quotas (scope, scope_value, leave_type_id, year, days, updated_at) "
+                "VALUES ('global', 'ALL', :leave_type_id, :year, :days, datetime('now')) "
+                "ON CONFLICT(scope, scope_value, leave_type_id, year) DO NOTHING"
+            ), {"leave_type_id": row.id, "year": year, "days": quota})
+
+
 def _normalize_shift_group_designations() -> None:
     """Keep designation mappings readable even on databases created by old code."""
     with engine.begin() as connection:
@@ -725,6 +754,7 @@ def run_migrations() -> None:
     _seed_leave_defaults()
     _retire_sick_leave()
     _grant_leave_permissions()
+    _normalize_leave_policy_defaults()
     _normalize_shift_group_designations()
     _sync_rbac_role_rules()
 

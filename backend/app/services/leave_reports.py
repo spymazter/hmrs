@@ -207,7 +207,7 @@ def build_ready_reckoner_xlsx(data: dict) -> bytes:
         ("Leave Register", "All leave applications recorded in HRMS for the selected year, including approval status."),
         ("Leave Summary", "Entitlements and approved leave taken are totalled automatically; balance = entitled - taken."),
         ("Leave types", "CL = Casual Leave | EL = Earned Leave | RH = Restricted Holiday."),
-        ("New employee rules", "CL: 1 day per completed month (max 3 continuous days). EL: after 1 year. RH: after 6 months."),
+        ("Leave rules", "Completed 1 year: CL 12, EL 18, RH 2. New employees: CL 1 day per completed month (max 3 continuous days), EL after 1 year, RH after 6 months. LOP is unlimited after paid leave balances are exhausted."),
         ("Important", "Values reflect the HRMS leave records and configured quotas at the time of export."),
     ]
     row = 4

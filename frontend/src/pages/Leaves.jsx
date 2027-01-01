@@ -272,13 +272,15 @@ export default function Leaves() {
             <>
               <DataTable rows={balances} emptyText="No balance data available" columns={[
                 { label: 'Leave', render: (r) => <span className="strong">{r.leave_type_code || r.leave_type_name}</span> },
-                { label: 'Quota', render: (r) => r.quota },
+                { label: 'Quota', render: (r) => r.unlimited ? 'Unlimited' : r.quota },
                 { label: 'Used', render: (r) => r.used },
                 { label: 'Pending', render: (r) => r.pending },
-                { label: 'Balance', render: (r) => <span className="strong">{r.remaining}</span> },
-                { label: 'Source', render: (r) => <Badge status={r.source === 'employee' ? 'approved' : 'info'}>{r.source}</Badge> },
+                { label: 'Balance', render: (r) => <span className="strong">{r.unlimited ? 'Unlimited' : r.remaining}</span> },
+                { label: 'Source', render: (r) => <Badge status={r.unlimited ? 'pending' : r.source === 'employee' ? 'approved' : 'info'}>{r.unlimited ? 'unlimited' : r.source}</Badge> },
               ]} />
               <div className="muted" style={{ fontSize: 12, marginTop: 12, lineHeight: 1.7 }}>
+                Completed 1 year: <span className="strong">CL 12 · EL 18 · RH 2</span>. LOP is unlimited and can be taken after other paid leave balances are exhausted.
+                <br />
                 {lastApplication ? (
                   <>
                     <span className="strong">Last applied:</span>{' '}

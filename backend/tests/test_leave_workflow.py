@@ -432,6 +432,66 @@ def test_new_employee_cl_monthly_accrual_and_three_day_limit():
         db.close()
 
 
+def test_completed_one_year_employees_get_full_cl_el_rh_balances():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        completed = _employee(db, "ONEYEAR1", "9421", doj=date(2025, 12, 31))
+        balances = {
+            row["leave_type_code"]: row
+            for row in leave_balances(db, completed, 2027, reference_date=date(2027, 1, 1))
+        }
+        assert balances["CL"]["quota"] == 12
+        assert balances["EL"]["quota"] == 18
+        assert balances["RH"]["quota"] == 2
+
+        mid_year = _employee(db, "ONEYEAR2", "9422", doj=date(2026, 5, 6))
+        before = {
+            row["leave_type_code"]: row
+            for row in leave_balances(db, mid_year, 2027, reference_date=date(2027, 5, 5))
+        }
+        assert before["CL"]["quota"] == 4
+        assert before["EL"]["quota"] == 0
+        on_anniversary = {
+            row["leave_type_code"]: row
+            for row in leave_balances(db, mid_year, 2027, reference_date=date(2027, 5, 6))
+        }
+        assert on_anniversary["CL"]["quota"] == 12
+        assert on_anniversary["EL"]["quota"] == 18
+        assert on_anniversary["RH"]["quota"] == 2
+    finally:
+        db.close()
+
+
+def test_lop_is_unlimited_only_after_paid_leave_balances_exhausted():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin_role = _role(db, "AdminLopRule", ALL_LEAVE_CODES)
+        admin = _user(db, "admin-lop-rule", admin_role)
+        lop = _leave_type(db, "LOP")
+        lop.max_days_per_year = 30  # legacy database value must not cap or display LOP
+
+        paid_employee = _employee(db, "LOPPAID1", "9431", doj=date(2024, 1, 1))
+        with pytest.raises(HTTPException, match="paid leave balances are exhausted"):
+            _apply(db, admin, paid_employee, lop, date(2027, 1, 2), date(2027, 1, 3))
+
+        fresh_employee = _employee(db, "LOPNEW1", "9432", doj=date(2026, 12, 28))
+        # 40 days is above the old fixed 30-day limit and must be allowed.
+        request = _apply(db, admin, fresh_employee, lop, date(2027, 1, 2), date(2027, 2, 10))
+        assert request.status == "pending"
+
+        balances = {
+            row["leave_type_code"]: row
+            for row in leave_balances(db, fresh_employee, 2027, reference_date=date(2027, 1, 2))
+        }
+        assert balances["LOP"]["unlimited"] is True
+        assert balances["LOP"]["source"] == "unlimited"
+        assert balances["LOP"]["quota"] == 0
+    finally:
+        db.close()
+
+
 def test_new_employee_el_after_one_year_and_no_rh_first_six_months():
     _, Session = sample_db()
     db = Session()

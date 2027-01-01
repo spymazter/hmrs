@@ -103,16 +103,27 @@ def effective_quota_for(
     reference_date: date | None = None,
 ) -> tuple[float, str]:
     """Quota after new-employee service rules for the given date."""
-    base_quota, source = quota_for(db, employee, leave_type, year)
     code = code_for(leave_type)
+    if code == "LOP":
+        return 0.0, "unlimited"
+    base_quota, source = quota_for(db, employee, leave_type, year)
     doj = employee.date_of_joining if employee else None
     ref = reference_date or date.today()
     if not doj:
         return base_quota, source
-    if code == "EL" and ref < _add_months(doj, 12):
+    one_year = _add_months(doj, 12)
+    if ref >= one_year:
+        # Employees who have completed one year get the full annual quota
+        # immediately (CL is still capped at 12 per year).
+        if code == "CL":
+            return min(base_quota, 12.0), source
+        return base_quota, source
+    if code == "EL":
         return 0.0, source
-    if code == "RH" and ref < _add_months(doj, 6):
-        return 0.0, source
+    if code == "RH":
+        if ref < _add_months(doj, 6):
+            return 0.0, source
+        return base_quota, source
     if code == "CL":
         earned = float(_monthly_cl_credits(employee, year, ref))
         if base_quota > 0:
@@ -215,6 +226,13 @@ def leave_balances(
         used = _count_days(db, employee.id, leave_type.id, year, FINAL_STATUSES)
         pending = _count_days(db, employee.id, leave_type.id, year, ACTIVE_STATUSES)
         code = code_for(leave_type)
+        unlimited = code == "LOP" or source == "unlimited"
+        if unlimited:
+            quota = 0.0
+            remaining = 0.0
+            source = "unlimited"
+        else:
+            remaining = max(0.0, quota - used - pending)
         rows.append({
             "employee_id": employee.id,
             "employee_code": employee.employee_code,
@@ -227,10 +245,43 @@ def leave_balances(
             "quota": quota,
             "used": used,
             "pending": pending,
-            "remaining": max(0.0, quota - used - pending),
+            "remaining": remaining,
             "source": source,
+            "unlimited": unlimited,
         })
     return rows
+
+
+def _ensure_lop_after_paid_balances(
+    db: Session, employee: Employee, leave_type: LeaveType, year: int,
+    reference_date: date, exclude_id: int | None = None,
+) -> None:
+    """LOP is unlimited, but only once other active paid leave sources are used up."""
+    paid_types = (
+        db.query(LeaveType)
+        .filter(LeaveType.is_active.is_(True), LeaveType.is_paid.is_(True))
+        .order_by(LeaveType.id)
+        .all()
+    )
+    available: list[str] = []
+    for item in paid_types:
+        item_code = code_for(item)
+        if item.id == leave_type.id or item_code == "LOP":
+            continue
+        quota, _source = effective_quota_for(db, employee, item, year, reference_date)
+        if quota <= 0:
+            continue
+        used = _count_days(db, employee.id, item.id, year, FINAL_STATUSES, exclude_id)
+        pending = _count_days(db, employee.id, item.id, year, ACTIVE_STATUSES, exclude_id)
+        remaining = quota - used - pending
+        if remaining > 0:
+            available.append(f"{item_code or item.name} {remaining:g}")
+    if available:
+        raise HTTPException(
+            400,
+            "Loss of Pay (LOP) is available only after other paid leave balances are exhausted. "
+            f"Available: {', '.join(available)}",
+        )
 
 
 def _ensure_quota(
@@ -239,6 +290,9 @@ def _ensure_quota(
 ) -> None:
     code = code_for(leave_type)
     if code == "LOP":
+        _ensure_lop_after_paid_balances(
+            db, employee, leave_type, year, reference_date or date(year, 1, 1), exclude_id,
+        )
         return  # Loss of pay is not quota-bound.
     quota, _ = effective_quota_for(
         db, employee, leave_type, year, reference_date or date(year, 1, 1),
