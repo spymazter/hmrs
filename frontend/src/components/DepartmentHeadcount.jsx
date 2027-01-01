@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import api from '../api'
 import { Card } from './ui'
@@ -36,7 +36,7 @@ const STATUS_LABELS = {
   not_marked: 'Not marked',
 }
 
-function LedDigit({ digit, size }) {
+const LedDigit = memo(function LedDigit({ digit, size }) {
   const active = new Set(SEGMENTS[digit] || [])
   const width = Math.max(14, Math.round((size * 40) / 70))
   return (
@@ -59,9 +59,9 @@ function LedDigit({ digit, size }) {
       ))}
     </svg>
   )
-}
+})
 
-function LedNumber({ value, size = 26, tone = 'green', label }) {
+const LedNumber = memo(function LedNumber({ value, size = 26, tone = 'green', label }) {
   const raw = String(Math.max(0, Number(value) || 0))
   const digits = raw.length < 2 ? raw.padStart(2, '0') : raw
   return (
@@ -71,7 +71,7 @@ function LedNumber({ value, size = 26, tone = 'green', label }) {
       ))}
     </span>
   )
-}
+})
 
 function personMeta(person, isAvailable) {
   const parts = [person.employee_code]
@@ -81,24 +81,7 @@ function personMeta(person, isAvailable) {
   return parts.filter(Boolean).join(' · ')
 }
 
-function HoverList({ title, people, tone, isAvailable }) {
-  return (
-    <div className={`led-hover-col ${tone}`}>
-      <div className={`led-hover-section ${tone}`}>{title} · {people.length}</div>
-      <ul>
-        {people.length === 0 && <li className="led-hover-empty">None</li>}
-        {people.map((person) => (
-          <li key={`${person.employee_code}-${person.status}`}>
-            <span className="led-person-name">{person.employee_name}</span>
-            <small>{personMeta(person, isAvailable)}</small>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-function RosterList({ title, people, tone, isAvailable }) {
+const RosterList = memo(function RosterList({ title, people, tone, isAvailable }) {
   return (
     <div className={`led-roster-panel ${tone}`}>
       <div className="led-roster-head">
@@ -116,7 +99,124 @@ function RosterList({ title, people, tone, isAvailable }) {
       </div>
     </div>
   )
-}
+})
+
+const HoverList = memo(function HoverList({ title, people, tone, isAvailable }) {
+  return (
+    <div className={`led-hover-col ${tone}`}>
+      <div className={`led-hover-section ${tone}`}>{title} · {people.length}</div>
+      <ul>
+        {people.length === 0 && <li className="led-hover-empty">None</li>}
+        {people.map((person) => (
+          <li key={`${person.employee_code}-${person.status}`}>
+            <span className="led-person-name">{person.employee_name}</span>
+            <small>{personMeta(person, isAvailable)}</small>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+})
+
+const TotalPanel = memo(function TotalPanel({ totals, date, onHover, onLeave }) {
+  const title = `Total staff available today (${totals.available} / ${totals.total})`
+  return (
+    <div
+      className="led-total-panel led-hoverable"
+      tabIndex={0}
+      onMouseEnter={(event) => onHover(event, title, totals.available_staff, totals.not_available_staff)}
+      onMouseLeave={onLeave}
+      onFocus={(event) => onHover(event, title, totals.available_staff, totals.not_available_staff)}
+      onBlur={onLeave}
+    >
+      <div>
+        <div className="led-eyebrow">TOTAL STAFF AVAILABLE TODAY</div>
+        <div className="led-total-row">
+          <LedNumber
+            value={totals.available}
+            size={56}
+            tone="green"
+            label={`${totals.available} staff available today`}
+          />
+          <span className="led-total-slash">/</span>
+          <LedNumber
+            value={totals.total}
+            size={38}
+            tone="amber"
+            label={`${totals.total} total staff capacity`}
+          />
+        </div>
+        <div className="led-caption">
+          available / total capacity · {date} · available = present or half-day
+        </div>
+      </div>
+      <div className="led-total-side">
+        <div className="led-chip"><span>On leave</span><b>{totals.on_leave}</b></div>
+        <div className="led-chip"><span>Absent</span><b>{totals.absent}</b></div>
+        <div className="led-chip"><span>Not marked</span><b>{totals.not_marked}</b></div>
+      </div>
+    </div>
+  )
+})
+
+const DeptTile = memo(function DeptTile({ dept, onHover, onLeave }) {
+  const title = `${dept.department} — ${dept.available} / ${dept.total} available today`
+  return (
+    <div
+      className="led-dept led-hoverable"
+      tabIndex={0}
+      onMouseEnter={(event) => onHover(event, title, dept.available_staff, dept.not_available_staff)}
+      onMouseLeave={onLeave}
+      onFocus={(event) => onHover(event, title, dept.available_staff, dept.not_available_staff)}
+      onBlur={onLeave}
+    >
+      <div className="led-dept-head">
+        <span className="led-dept-name">{dept.department}</span>
+        <span className="led-dept-status">{dept.capacity_percent}%</span>
+      </div>
+      <div className="led-dept-count">
+        <LedNumber
+          value={dept.available}
+          size={34}
+          tone="green"
+          label={`${dept.available} available`}
+        />
+        <span className="led-dept-slash">/</span>
+        <LedNumber
+          value={dept.total}
+          size={24}
+          tone="amber"
+          label={`${dept.total} total capacity`}
+        />
+      </div>
+      <div className="led-dept-meta">
+        <span>Leave {dept.on_leave}</span>
+        <span>Absent {dept.absent}</span>
+      </div>
+      <div className="led-capacity-bar" aria-hidden="true">
+        <span style={{ width: `${Math.min(100, Math.max(0, dept.capacity_percent))}%` }} />
+      </div>
+    </div>
+  )
+})
+
+const HoverPanel = memo(function HoverPanel({ hover, onEnter, onLeave }) {
+  return (
+    <div
+      className="led-hover-panel"
+      role="tooltip"
+      style={{ left: hover.left, top: hover.top, width: hover.panelWidth }}
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+    >
+      <div className="led-hover-title">{hover.title}</div>
+      <div className="led-hover-cols">
+        <HoverList title="Available" people={hover.available} tone="available" isAvailable />
+        <HoverList title="Not available" people={hover.notAvailable} tone="unavailable" isAvailable={false} />
+      </div>
+    </div>
+  )
+})
 
 export default function DepartmentHeadcount() {
   const [data, setData] = useState(null)
@@ -125,8 +225,8 @@ export default function DepartmentHeadcount() {
   const [hover, setHover] = useState(null)
   const hideTimer = useRef(null)
 
-  const load = useCallback(() => {
-    setBusy(true)
+  const load = useCallback((showBusy = true) => {
+    if (showBusy) setBusy(true)
     api.get('/dashboard/department-headcount')
       .then((response) => {
         setData(response.data)
@@ -135,24 +235,25 @@ export default function DepartmentHeadcount() {
       .catch((err) => {
         setError(err.response?.data?.detail || 'Unable to load department headcount')
       })
-      .finally(() => setBusy(false))
+      .finally(() => { if (showBusy) setBusy(false) })
   }, [])
 
   useEffect(() => {
-    load()
-    const timer = setInterval(load, 5 * 60 * 1000)
+    load(true)
+    const timer = setInterval(() => load(false), 5 * 60 * 1000)
     return () => clearInterval(timer)
   }, [load])
 
   useEffect(() => () => clearTimeout(hideTimer.current), [])
 
-  const cancelHide = () => clearTimeout(hideTimer.current)
-  const scheduleHide = () => {
+  const cancelHide = useCallback(() => clearTimeout(hideTimer.current), [])
+
+  const scheduleHide = useCallback(() => {
     cancelHide()
     hideTimer.current = setTimeout(() => setHover(null), 120)
-  }
+  }, [cancelHide])
 
-  const showHover = (event, title, available, notAvailable) => {
+  const showHover = useCallback((event, title, available, notAvailable) => {
     cancelHide()
     const rect = event.currentTarget.getBoundingClientRect()
     const panelWidth = Math.min(460, Math.max(280, window.innerWidth - 24))
@@ -169,15 +270,7 @@ export default function DepartmentHeadcount() {
       top,
       panelWidth,
     })
-  }
-
-  const hoverProps = (title, available, notAvailable) => ({
-    tabIndex: 0,
-    onMouseEnter: (event) => showHover(event, title, available, notAvailable),
-    onMouseLeave: scheduleHide,
-    onFocus: (event) => showHover(event, title, available, notAvailable),
-    onBlur: scheduleHide,
-  })
+  }, [cancelHide])
 
   if (error && !data) return null
 
@@ -188,7 +281,7 @@ export default function DepartmentHeadcount() {
         title="Staff capacity — LED headcount"
         subtitle="Department-wise staff available today · students excluded · names listed below and on tile hover"
         actions={(
-          <button className="btn btn-outline btn-sm" onClick={load} disabled={busy}>
+          <button className="btn btn-outline btn-sm" onClick={() => load(true)} disabled={busy}>
             <RefreshCw size={14} /> Refresh
           </button>
         )}
@@ -196,79 +289,15 @@ export default function DepartmentHeadcount() {
         {error && <div className="notice error" style={{ marginBottom: 12 }}>{error}</div>}
         {!data ? <div className="loader">Loading LED headcount…</div> : (
           <div className="led-board">
-            <div
-              className="led-total-panel led-hoverable"
-              {...hoverProps(
-                `Total staff available today (${totals.available} / ${totals.total})`,
-                totals.available_staff,
-                totals.not_available_staff,
-              )}
-            >
-              <div>
-                <div className="led-eyebrow">TOTAL STAFF AVAILABLE TODAY</div>
-                <div className="led-total-row">
-                  <LedNumber
-                    value={totals.available}
-                    size={56}
-                    tone="green"
-                    label={`${totals.available} staff available today`}
-                  />
-                  <span className="led-total-slash">/</span>
-                  <LedNumber
-                    value={totals.total}
-                    size={38}
-                    tone="amber"
-                    label={`${totals.total} total staff capacity`}
-                  />
-                </div>
-                <div className="led-caption">
-                  available / total capacity · {data.date} · available = present or half-day
-                </div>
-              </div>
-              <div className="led-total-side">
-                <div className="led-chip"><span>On leave</span><b>{totals.on_leave}</b></div>
-                <div className="led-chip"><span>Absent</span><b>{totals.absent}</b></div>
-                <div className="led-chip"><span>Not marked</span><b>{totals.not_marked}</b></div>
-              </div>
-            </div>
+            <TotalPanel totals={totals} date={data.date} onHover={showHover} onLeave={scheduleHide} />
             <div className="led-dept-grid">
               {data.departments.map((dept) => (
-                <div
+                <DeptTile
                   key={dept.department_id ?? 'unassigned'}
-                  className="led-dept led-hoverable"
-                  {...hoverProps(
-                    `${dept.department} — ${dept.available} / ${dept.total} available today`,
-                    dept.available_staff,
-                    dept.not_available_staff,
-                  )}
-                >
-                  <div className="led-dept-head">
-                    <span className="led-dept-name">{dept.department}</span>
-                    <span className="led-dept-status">{dept.capacity_percent}%</span>
-                  </div>
-                  <div className="led-dept-count">
-                    <LedNumber
-                      value={dept.available}
-                      size={34}
-                      tone="green"
-                      label={`${dept.available} available`}
-                    />
-                    <span className="led-dept-slash">/</span>
-                    <LedNumber
-                      value={dept.total}
-                      size={24}
-                      tone="amber"
-                      label={`${dept.total} total capacity`}
-                    />
-                  </div>
-                  <div className="led-dept-meta">
-                    <span>Leave {dept.on_leave}</span>
-                    <span>Absent {dept.absent}</span>
-                  </div>
-                  <div className="led-capacity-bar" aria-hidden="true">
-                    <span style={{ width: `${Math.min(100, Math.max(0, dept.capacity_percent))}%` }} />
-                  </div>
-                </div>
+                  dept={dept}
+                  onHover={showHover}
+                  onLeave={scheduleHide}
+                />
               ))}
             </div>
             <div className="led-roster-grid">
@@ -289,31 +318,7 @@ export default function DepartmentHeadcount() {
         )}
       </Card>
 
-      {hover && (
-        <div
-          className="led-hover-panel"
-          role="tooltip"
-          style={{ left: hover.left, top: hover.top, width: hover.panelWidth }}
-          onMouseEnter={cancelHide}
-          onMouseLeave={scheduleHide}
-        >
-          <div className="led-hover-title">{hover.title}</div>
-          <div className="led-hover-cols">
-            <HoverList
-              title="Available"
-              people={hover.available}
-              tone="available"
-              isAvailable
-            />
-            <HoverList
-              title="Not available"
-              people={hover.notAvailable}
-              tone="unavailable"
-              isAvailable={false}
-            />
-          </div>
-        </div>
-      )}
+      {hover && <HoverPanel hover={hover} onEnter={cancelHide} onLeave={scheduleHide} />}
     </>
   )
 }

@@ -1028,6 +1028,7 @@ body { overscroll-behavior-y: contain; }
   background: linear-gradient(90deg, #22c55e, #86efac);
   box-shadow: 0 0 8px rgba(74, 222, 128, .7);
 }
+.led-dept, .led-total-panel, .led-roster-chip { contain: layout style paint; }
 .led-number {
   display: inline-flex;
   align-items: center;
