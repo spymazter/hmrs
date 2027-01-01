@@ -1028,7 +1028,7 @@ body { overscroll-behavior-y: contain; }
   background: linear-gradient(90deg, #22c55e, #86efac);
   box-shadow: 0 0 8px rgba(74, 222, 128, .7);
 }
-.led-dept, .led-total-panel, .led-roster-chip { contain: layout style paint; }
+.led-dept, .led-total-panel, .led-roster-chip { contain: layout paint; }
 .led-number {
   display: inline-flex;
   align-items: center;
@@ -1037,20 +1037,13 @@ body { overscroll-behavior-y: contain; }
 }
 .led-digit { display: block; overflow: visible; }
 .led-seg {
-  stroke: #143326;
   stroke-width: 5.2;
   stroke-linecap: round;
   fill: none;
-  transition: stroke .15s ease, opacity .15s ease;
 }
-.led-number.tone-green .led-seg.on {
-  stroke: #7cff9b;
-  filter: drop-shadow(0 0 3px rgba(124, 255, 155, .95)) drop-shadow(0 0 8px rgba(34, 197, 94, .55));
-}
-.led-number.tone-amber .led-seg.on {
-  stroke: #fbbf24;
-  filter: drop-shadow(0 0 3px rgba(251, 191, 36, .9)) drop-shadow(0 0 8px rgba(245, 158, 11, .45));
-}
+.led-seg.dim { stroke: #143326; }
+.led-number.tone-green .led-seg.on { stroke: #86ffa8; }
+.led-number.tone-amber .led-seg.on { stroke: #fbd05a; }
 @media (max-width: 650px) {
   .led-board { padding: 11px; }
   .led-total-panel { padding: 12px; align-items: flex-start; }
@@ -1208,4 +1201,10 @@ body { overscroll-behavior-y: contain; }
 }
 @media (max-width: 560px) {
   .led-roster-list { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); max-height: 170px; }
+}
+
+/* Keep large LED name lists responsive on low-power devices */
+.led-hover-col li, .led-roster-chip {
+  content-visibility: auto;
+  contain-intrinsic-size: 34px 150px;
 }

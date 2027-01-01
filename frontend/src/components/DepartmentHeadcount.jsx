@@ -36,8 +36,22 @@ const STATUS_LABELS = {
   not_marked: 'Not marked',
 }
 
+const ALL_SEGMENT_PATH = Object.values(SEGMENT_LINES)
+  .map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`)
+  .join(' ')
+const DIGIT_PATHS = Object.fromEntries(
+  Object.entries(SEGMENTS).map(([digit, names]) => [
+    digit,
+    names
+      .map((name) => {
+        const [x1, y1, x2, y2] = SEGMENT_LINES[name]
+        return `M${x1} ${y1}L${x2} ${y2}`
+      })
+      .join(' '),
+  ]),
+)
+
 const LedDigit = memo(function LedDigit({ digit, size }) {
-  const active = new Set(SEGMENTS[digit] || [])
   const width = Math.max(14, Math.round((size * 40) / 70))
   return (
     <svg
@@ -47,16 +61,8 @@ const LedDigit = memo(function LedDigit({ digit, size }) {
       viewBox="0 0 40 70"
       aria-hidden="true"
     >
-      {Object.entries(SEGMENT_LINES).map(([name, [x1, y1, x2, y2]]) => (
-        <line
-          key={name}
-          x1={x1}
-          y1={y1}
-          x2={x2}
-          y2={y2}
-          className={`led-seg ${active.has(name) ? 'on' : ''}`}
-        />
-      ))}
+      <path d={ALL_SEGMENT_PATH} className="led-seg dim" />
+      <path d={DIGIT_PATHS[digit] || ''} className="led-seg on" />
     </svg>
   )
 })
