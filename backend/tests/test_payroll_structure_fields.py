@@ -191,6 +191,49 @@ def test_professional_fee_payroll_uses_net_plus_tds(monkeypatch, tmp_path):
         db.close()
 
 
+def test_professional_fee_supports_professional_tax_and_zero_tds(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "PDF_DIR", str(tmp_path))
+    _, Session = sample_db()
+    db = Session()
+    try:
+        period = PayrollPeriod(
+            name="October 2026", month=10, year=2026,
+            start_date=date(2026, 10, 1), end_date=date(2026, 10, 31),
+        )
+        db.add(period)
+        db.flush()
+        employee = db.query(Employee).filter(Employee.status == "active").first()
+        db.add(SalaryStructure(
+            employee_id=employee.id, effective_from=date(2026, 1, 1),
+            is_professional_fee=True, professional_charges=59800,
+            tds_percentage=0, income_tax=0, professional_tax=200,
+        ))
+        current = period.start_date
+        while current <= period.end_date:
+            if current.weekday() < 5:
+                db.add(AttendanceRecord(
+                    employee_id=employee.id, record_date=current, status="present",
+                ))
+            current += timedelta(days=1)
+        db.commit()
+
+        process_payroll(
+            db, period, scope="all", replace_existing=True, skip_missing=True,
+        )
+        slip = db.query(Payslip).filter(
+            Payslip.period_id == period.id,
+            Payslip.employee_id == employee.id,
+        ).one()
+        assert slip.professional_charges == 59800
+        assert slip.professional_tax == 200
+        assert slip.income_tax == 0
+        assert slip.gross_salary == 60000
+        assert slip.total_deductions == 200
+        assert slip.net_salary == 59800
+    finally:
+        db.close()
+
+
 def test_professional_fee_manual_tds_overrides_percentage(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "PDF_DIR", str(tmp_path))
     _, Session = sample_db()

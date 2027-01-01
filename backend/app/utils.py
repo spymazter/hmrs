@@ -69,7 +69,7 @@ def tds_settings(structure) -> tuple[float, float]:
         return (manual or raw), 10
     if raw:
         return manual, raw
-    return manual, (10 if getattr(structure, "is_professional_fee", False) else 0)
+    return manual, 0
 
 
 def to_csv(rows: list[dict], filename: str, fieldnames: list[str] | None = None):

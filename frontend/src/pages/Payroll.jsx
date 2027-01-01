@@ -33,7 +33,7 @@ const professionalTds = (row) => {
 }
 
 const structureGross = (row) => {
-  if (row.is_professional_fee) return (Number(row.professional_charges) || 0) + professionalTds(row)
+  if (row.is_professional_fee) return (Number(row.professional_charges) || 0) + professionalTds(row) + (Number(row.professional_tax) || 0)
   return (
     (row.basic || 0) + (row.da || 0) + (row.hra || 0) + (row.conveyance || 0)
     + (row.medical_allowance || 0) + (row.special_allowance || 0)

@@ -175,7 +175,10 @@ def process_payroll(
             professional_charges = max(0.0, round2((structure.professional_charges or 0) * factor))
             basic = da = hra = conveyance = 0
             medical_allowance = special_allowance = allowances = 0
-            pf = esi = professional_tax = other_deductions = 0
+            pf = esi = other_deductions = 0
+            professional_tax = (
+                round2(structure.professional_tax or 0) if paid_days > 0 else 0
+            )
             manual_tds, percentage = tds_settings(structure)
             if paid_days <= 0:
                 income_tax = 0
@@ -183,8 +186,8 @@ def process_payroll(
                 income_tax = round2(manual_tds)
             else:
                 income_tax = round2(professional_charges * percentage / 100)
-            gross = round2(professional_charges + income_tax)
-            total_deductions = income_tax
+            gross = round2(professional_charges + income_tax + professional_tax)
+            total_deductions = round2(income_tax + professional_tax)
         else:
             professional_charges = 0
             basic = round2((structure.basic or 0) * factor)
