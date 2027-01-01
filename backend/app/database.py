@@ -392,6 +392,44 @@ def _grant_leave_permissions() -> None:
                 )
 
 
+def _create_app_usage_tables() -> None:
+    """Create login/app-usage tracking tables on existing installs."""
+    statements = [
+        """
+        CREATE TABLE IF NOT EXISTS user_login_events (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            platform VARCHAR(16) NOT NULL DEFAULT 'web',
+            user_agent VARCHAR(500),
+            ip_address VARCHAR(64),
+            created_at DATETIME NOT NULL,
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_user_login_events_user_id ON user_login_events (user_id)",
+        "CREATE INDEX IF NOT EXISTS ix_user_login_events_created_at ON user_login_events (created_at)",
+        """
+        CREATE TABLE IF NOT EXISTS user_daily_activities (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            activity_date DATE NOT NULL,
+            platform VARCHAR(16) NOT NULL DEFAULT 'web',
+            first_seen_at DATETIME,
+            last_seen_at DATETIME,
+            login_count INTEGER DEFAULT 0,
+            CONSTRAINT uq_user_daily_activity UNIQUE (user_id, activity_date, platform),
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_user_daily_activities_user_id ON user_daily_activities (user_id)",
+        "CREATE INDEX IF NOT EXISTS ix_user_daily_activities_activity_date ON user_daily_activities (activity_date)",
+        "CREATE INDEX IF NOT EXISTS ix_user_daily_activities_last_seen_at ON user_daily_activities (last_seen_at)",
+    ]
+    with engine.begin() as connection:
+        for statement in statements:
+            connection.execute(text(statement))
+
+
 def _normalize_leave_policy_defaults() -> None:
     """Keep leave defaults aligned with current policy on every startup.
 
@@ -755,6 +793,7 @@ def run_migrations() -> None:
     _retire_sick_leave()
     _grant_leave_permissions()
     _normalize_leave_policy_defaults()
+    _create_app_usage_tables()
     _normalize_shift_group_designations()
     _sync_rbac_role_rules()
 

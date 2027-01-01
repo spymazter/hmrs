@@ -11,7 +11,7 @@ import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, inspect, text
 from sqlalchemy.orm import Session
@@ -19,7 +19,10 @@ from sqlalchemy.orm import Session
 from app.auth import require, require_admin
 from app.config import settings
 from app.database import engine, get_db
-from app.models import AttendanceRecord, AuditLog, PunchLog, User
+from app.models import (
+    AttendanceRecord, AuditLog, PunchLog, User, UserDailyActivity, UserLoginEvent,
+)
+from app.services.app_usage import active_cutoff
 from app.schemas import SoftwareUpdateApplyRequest, TlsCertificateRequest
 from app.services import scheduler as scheduler_service
 from app.services.docker_api import DockerAPIError
@@ -411,6 +414,182 @@ def system_stats(db: Session = Depends(get_db), _=Depends(require_admin)):
             ],
         },
         "services": _services(),
+    }
+
+
+@router.get("/app-usage")
+def app_usage_summary(
+    days: int = Query(30, ge=7, le=90),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """Admin-only web vs Android app usage statistics."""
+    now = datetime.now()
+    today = now.date()
+    window_days = max(days, 30)
+    first_day = today - timedelta(days=window_days - 1)
+    events_start = datetime.combine(first_day, datetime.min.time())
+    today_start = datetime.combine(today, datetime.min.time())
+    week_start = datetime.combine(today - timedelta(days=6), datetime.min.time())
+    month_start = datetime.combine(today - timedelta(days=29), datetime.min.time())
+
+    users = db.query(User).order_by(User.username).all()
+    login_events = (
+        db.query(UserLoginEvent)
+        .filter(UserLoginEvent.created_at >= events_start)
+        .all()
+    )
+    activities = (
+        db.query(UserDailyActivity)
+        .filter(UserDailyActivity.activity_date >= first_day)
+        .all()
+    )
+    max_event_ids = db.query(func.max(UserLoginEvent.id)).group_by(UserLoginEvent.user_id).subquery()
+    latest_login_events = (
+        db.query(UserLoginEvent)
+        .filter(UserLoginEvent.id.in_(db.query(max_event_ids.c[0])))
+        .all()
+    )
+    latest_login_by_user = {event.user_id: event for event in latest_login_events}
+    cutoff = active_cutoff(now)
+
+    def distinct_users(items) -> int:
+        return len({item.user_id for item in items})
+
+    def platform_stats(platform: str) -> dict:
+        platform_events = [event for event in login_events if event.platform == platform]
+        ev_today = [e for e in platform_events if e.created_at >= today_start]
+        ev_7d = [e for e in platform_events if e.created_at >= week_start]
+        ev_30d = [e for e in platform_events if e.created_at >= month_start]
+        act_today = [a for a in activities if a.platform == platform and a.activity_date == today]
+        act_7d = [a for a in activities if a.platform == platform and a.activity_date >= today - timedelta(days=6)]
+        act_30d = [a for a in activities if a.platform == platform and a.activity_date >= today - timedelta(days=29)]
+        return {
+            "logins_today": len(ev_today),
+            "logins_7d": len(ev_7d),
+            "logins_30d": len(ev_30d),
+            "login_users_today": distinct_users(ev_today),
+            "login_users_7d": distinct_users(ev_7d),
+            "login_users_30d": distinct_users(ev_30d),
+            "users_today": distinct_users(act_today),
+            "users_7d": distinct_users(act_7d),
+            "users_30d": distinct_users(act_30d),
+        }
+
+    web = platform_stats("web")
+    android = platform_stats("android")
+    today_events = [e for e in login_events if e.created_at >= today_start]
+    week_events = [e for e in login_events if e.created_at >= week_start]
+    month_events = [e for e in login_events if e.created_at >= month_start]
+    today_activity = [a for a in activities if a.activity_date == today]
+    week_activity = [a for a in activities if a.activity_date >= today - timedelta(days=6)]
+    month_activity = [a for a in activities if a.activity_date >= today - timedelta(days=29)]
+    active_now = len({
+        activity.user_id for activity in today_activity
+        if activity.last_seen_at is not None and activity.last_seen_at >= cutoff
+    })
+
+    trend = []
+    for offset in range(days - 1, -1, -1):
+        day = today - timedelta(days=offset)
+        day_activity = [a for a in activities if a.activity_date == day]
+        day_events = [e for e in login_events if e.created_at.date() == day]
+        web_users = {a.user_id for a in day_activity if a.platform == "web"}
+        android_users = {a.user_id for a in day_activity if a.platform == "android"}
+        trend.append({
+            "date": day.isoformat(),
+            "label": day.strftime("%d %b"),
+            "web_users": len(web_users),
+            "android_users": len(android_users),
+            "total_users": len(web_users | android_users),
+            "web_logins": sum(1 for e in day_events if e.platform == "web"),
+            "android_logins": sum(1 for e in day_events if e.platform == "android"),
+        })
+
+    activity_by_user: dict[int, list[UserDailyActivity]] = {}
+    for activity in activities:
+        activity_by_user.setdefault(activity.user_id, []).append(activity)
+    logins_by_user: dict[int, list[UserLoginEvent]] = {}
+    for event in login_events:
+        logins_by_user.setdefault(event.user_id, []).append(event)
+
+    user_rows = []
+    for user in users:
+        latest = latest_login_by_user.get(user.id)
+        user_activities = activity_by_user.get(user.id, [])
+        last_activity = max(
+            user_activities,
+            key=lambda item: item.last_seen_at or datetime.min,
+            default=None,
+        )
+        user_events_30d = [
+            event for event in logins_by_user.get(user.id, [])
+            if event.created_at >= month_start
+        ]
+        last_seen_at = (
+            last_activity.last_seen_at if last_activity and last_activity.last_seen_at
+            else (latest.created_at if latest else user.last_login)
+        )
+        last_seen_platform = (
+            last_activity.platform if last_activity and last_activity.last_seen_at
+            else (latest.platform if latest else None)
+        )
+        user_rows.append({
+            "id": user.id,
+            "username": user.username,
+            "full_name": user.full_name,
+            "employee_code": user.employee.employee_code if user.employee else None,
+            "is_active": bool(user.is_active),
+            "roles": sorted({
+                role.name for group in (user.groups or []) for role in (group.roles or [])
+            } | {role.name for role in (user.roles or [])}),
+            "last_login": user.last_login.isoformat(timespec="seconds") if user.last_login else None,
+            "last_login_platform": latest.platform if latest else None,
+            "last_seen_at": last_seen_at.isoformat(timespec="seconds") if last_seen_at else None,
+            "last_seen_platform": last_seen_platform,
+            "web_logins_30d": sum(1 for e in user_events_30d if e.platform == "web"),
+            "android_logins_30d": sum(1 for e in user_events_30d if e.platform == "android"),
+        })
+    user_rows.sort(key=lambda row: (
+        row["last_seen_at"] is None,
+        str(row["last_seen_at"] or ""),
+        str(row["full_name"] or row["username"]).casefold(),
+    ), reverse=False)
+    # Most recently seen first, then name.
+    user_rows.sort(key=lambda row: (row["last_seen_at"] is not None, str(row["last_seen_at"] or "")), reverse=True)
+
+    earliest_event = db.query(func.min(UserLoginEvent.created_at)).scalar()
+    earliest_activity = db.query(func.min(UserDailyActivity.first_seen_at)).scalar()
+    starts = [value for value in (earliest_event, earliest_activity) if value is not None]
+    tracking_since = min(starts).date().isoformat() if starts else None
+
+    return {
+        "generated_at": now.isoformat(timespec="seconds"),
+        "today": today.isoformat(),
+        "period_days": days,
+        "tracking_since": tracking_since,
+        "totals": {
+            "total_accounts": len(users),
+            "active_accounts": sum(1 for user in users if user.is_active),
+            "active_now": active_now,
+            "users_logged_in_today": distinct_users(today_events),
+            "users_logged_in_7d": distinct_users(week_events),
+            "users_logged_in_30d": distinct_users(month_events),
+            "users_active_today": distinct_users(today_activity),
+            "users_active_7d": distinct_users(week_activity),
+            "users_active_30d": distinct_users(month_activity),
+            "web_logins_today": web["logins_today"],
+            "web_logins_7d": web["logins_7d"],
+            "web_logins_30d": web["logins_30d"],
+            "android_logins_today": android["logins_today"],
+            "android_logins_7d": android["logins_7d"],
+            "android_logins_30d": android["logins_30d"],
+            "web_users_30d": web["users_30d"],
+            "android_users_30d": android["users_30d"],
+        },
+        "platforms": {"web": web, "android": android},
+        "trend": trend,
+        "users": user_rows,
     }
 
 

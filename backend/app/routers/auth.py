@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -10,18 +10,30 @@ from app.auth import (
 from app.database import get_db
 from app.models import Employee, User
 from app.schemas import ChangePasswordRequest, LoginRequest, OnboardingRequest, RefreshRequest
+from app.services.app_usage import record_activity, record_login
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 
 @router.post("/login")
-def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(
+    payload: LoginRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    request: Request = None,
+):
     user = db.query(User).filter(User.username == payload.username).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="This account has been disabled")
     user.last_login = datetime.now()
+    if request is not None:
+        try:
+            record_login(db, user, request, now=user.last_login)
+        except Exception:
+            db.rollback()
+            user.last_login = datetime.now()
     db.commit()
     remember = bool(payload.remember)
     token = create_access_token(user.id, remember=remember)
@@ -35,7 +47,17 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
 
 
 @router.get("/me")
-def me(user: User = Depends(get_current_user)):
+def me(
+    request: Request = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if request is not None:
+        try:
+            if record_activity(db, user, request):
+                db.commit()
+        except Exception:
+            db.rollback()
     return user_to_dict(user)
 
 
@@ -44,11 +66,19 @@ def refresh(
     response: Response,
     user: User = Depends(get_current_user),
     payload: RefreshRequest | None = None,
+    request: Request = None,
+    db: Session = Depends(get_db),
 ):
     """Extend the session on user activity (15 minutes or 30 days if remembered)."""
     remember = bool(payload.remember) if payload else False
     token = create_access_token(user.id, remember=remember)
     set_session_cookie(response, token, remember=remember)
+    if request is not None:
+        try:
+            if record_activity(db, user, request):
+                db.commit()
+        except Exception:
+            db.rollback()
     return {
         "access_token": token,
         "token_type": "bearer",

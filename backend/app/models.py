@@ -927,6 +927,34 @@ class AuditLog(Base):
     user = relationship("User")
 
 
+class UserLoginEvent(Base):
+    """Successful login record with client platform for Admin app-usage reporting."""
+    __tablename__ = "user_login_events"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    platform = Column(String(16), nullable=False, default="web")  # web / android
+    user_agent = Column(String(500))
+    ip_address = Column(String(64))
+    created_at = Column(DateTime, default=datetime.now, nullable=False, index=True)
+    user = relationship("User")
+
+
+class UserDailyActivity(Base):
+    """One row per user/platform/day: first/last session activity and login count."""
+    __tablename__ = "user_daily_activities"
+    __table_args__ = (
+        UniqueConstraint("user_id", "activity_date", "platform", name="uq_user_daily_activity"),
+    )
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    activity_date = Column(Date, nullable=False, index=True)
+    platform = Column(String(16), nullable=False, default="web")  # web / android
+    first_seen_at = Column(DateTime)
+    last_seen_at = Column(DateTime, index=True)
+    login_count = Column(Integer, default=0)
+    user = relationship("User")
+
+
 # Register global identity guards.  Importing models always installs them, so
 # every write path (routers, sync, imports, seed and CLI) is covered.
 from app.services import identity as _identity  # noqa: E402,F401
