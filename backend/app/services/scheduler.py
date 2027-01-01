@@ -50,6 +50,15 @@ def scheduled_tls_renewal():
         return {"status": "error"}
 
 
+def scheduled_email_reports():
+    """Send any email report schedules that are due at the current local minute."""
+    try:
+        from app.services.email_reports import run_due_email_reports
+        return run_due_email_reports()
+    except Exception:
+        return []
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None and _scheduler.running:
@@ -70,6 +79,16 @@ def start_scheduler():
         id="tls-auto-renew",
         replace_existing=True,
         next_run_time=datetime.now() + timedelta(seconds=60),
+    )
+    _scheduler.add_job(
+        scheduled_email_reports,
+        trigger="interval",
+        seconds=30,
+        id="email-report-scheduler",
+        replace_existing=True,
+        next_run_time=datetime.now() + timedelta(seconds=30),
+        max_instances=1,
+        coalesce=True,
     )
     _scheduler.start()
 

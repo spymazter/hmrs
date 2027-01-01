@@ -927,6 +927,29 @@ class AuditLog(Base):
     user = relationship("User")
 
 
+class EmailReportSchedule(Base):
+    """Admin-configured scheduled email delivery of a report attachment."""
+    __tablename__ = "email_report_schedules"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(180), nullable=False)
+    report_key = Column(String(80), nullable=False)
+    format = Column(String(10), nullable=False, default="xlsx")  # xlsx / pdf / csv
+    date_range = Column(String(30), nullable=False, default="previous_day")
+    recipients = Column(Text, nullable=False)
+    filters = Column(JSON, default=dict)
+    frequency = Column(String(20), nullable=False, default="daily")  # daily / weekly / monthly
+    run_time = Column(String(5), nullable=False, default="08:00")  # HH:MM local time
+    weekday = Column(Integer)  # 0=Monday … 6=Sunday for weekly
+    day_of_month = Column(Integer)  # 1-31 for monthly
+    enabled = Column(Boolean, default=True, nullable=False)
+    last_run_at = Column(DateTime)
+    last_status = Column(String(20))  # success / failed
+    last_error = Column(Text)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
 class UserLoginEvent(Base):
     """Successful login record with client platform for Admin app-usage reporting."""
     __tablename__ = "user_login_events"

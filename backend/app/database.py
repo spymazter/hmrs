@@ -430,6 +430,35 @@ def _create_app_usage_tables() -> None:
             connection.execute(text(statement))
 
 
+def _create_email_report_tables() -> None:
+    """Create scheduled email report table on existing installs."""
+    statement = """
+        CREATE TABLE IF NOT EXISTS email_report_schedules (
+            id INTEGER PRIMARY KEY,
+            name VARCHAR(180) NOT NULL,
+            report_key VARCHAR(80) NOT NULL,
+            format VARCHAR(10) NOT NULL DEFAULT 'xlsx',
+            date_range VARCHAR(30) NOT NULL DEFAULT 'previous_day',
+            recipients TEXT NOT NULL,
+            filters JSON,
+            frequency VARCHAR(20) NOT NULL DEFAULT 'daily',
+            run_time VARCHAR(5) NOT NULL DEFAULT '08:00',
+            weekday INTEGER,
+            day_of_month INTEGER,
+            enabled BOOLEAN DEFAULT 1 NOT NULL,
+            last_run_at DATETIME,
+            last_status VARCHAR(20),
+            last_error TEXT,
+            created_by INTEGER,
+            created_at DATETIME,
+            updated_at DATETIME,
+            FOREIGN KEY(created_by) REFERENCES users(id) ON DELETE SET NULL
+        )
+    """
+    with engine.begin() as connection:
+        connection.execute(text(statement))
+
+
 def _normalize_leave_policy_defaults() -> None:
     """Keep leave defaults aligned with current policy on every startup.
 
@@ -794,6 +823,7 @@ def run_migrations() -> None:
     _grant_leave_permissions()
     _normalize_leave_policy_defaults()
     _create_app_usage_tables()
+    _create_email_report_tables()
     _normalize_shift_group_designations()
     _sync_rbac_role_rules()
 

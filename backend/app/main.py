@@ -12,7 +12,7 @@ from app.models import AuditLog, Device
 from app.routers import (
     access, advanced_reports, appraisals, attendance, audit, auth, circulars, dashboard, devices, employees,
     employee_documents, leaves, lunch_break, master, payroll, letters, reports, shift_groups, shifts, system,
-    notifications,
+    notifications, email_reports,
 )
 from app.seed import seed_database
 from app.services.audit import log_system_action
@@ -75,6 +75,7 @@ SENSITIVE_AUDIT_KEYS = {
     "password", "old_password", "new_password", "password_hash", "token",
     "access_token", "refresh_token", "secret", "api_key", "file", "files",
     "document", "documents", "attachment", "aadhaar", "aadhaar_number", "pan", "pan_number",
+    "smtp_password", "password_encrypted",
 }
 AUDIT_SKIP_PATHS = {"/api/auth/login"}
 
@@ -198,6 +199,7 @@ for router in (
     master.router, shifts.router, shift_groups.router, lunch_break.router, devices.router,
     attendance.router, reports.router,
     leaves.router, payroll.router, letters.router, appraisals.router, access.router, audit.router, system.router,
+    email_reports.router,
     attendance_advanced, reports_advanced,
 ):
     app.include_router(router)

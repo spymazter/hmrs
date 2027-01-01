@@ -24,6 +24,7 @@ import AccessControl from './pages/AccessControl'
 import AuditTrail from './pages/AuditTrail'
 import SystemAdmin from './pages/SystemAdmin'
 import AppUsage from './pages/AppUsage'
+import EmailReports from './pages/EmailReports'
 import MyPortal from './pages/MyPortal'
 
 function Protected() {
@@ -75,6 +76,7 @@ export default function App() {
             <Route path="/audit" element={<Guard perm={['access.manage']}><AuditTrail /></Guard>} />
             <Route path="/system" element={<Guard perm={['access.manage']}><SystemAdmin /></Guard>} />
             <Route path="/app-usage" element={<Guard perm={['access.manage']}><AppUsage /></Guard>} />
+            <Route path="/email-reports" element={<Guard perm={['access.manage']}><EmailReports /></Guard>} />
             <Route path="/portal" element={<Guard perm={['self.portal']}><MyPortal /></Guard>} />
           </Route>
         </Route>
