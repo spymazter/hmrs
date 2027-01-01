@@ -69,23 +69,38 @@ def department_headcount(
             "on_leave": 0,
             "absent": 0,
             "not_marked": 0,
+            "available_staff": [],
+            "not_available_staff": [],
         })
         row["total"] += 1
         record = records_by_employee.get(employee.id)
         status = record.status if record else "not_marked"
+        person = {
+            "employee_code": employee.employee_code,
+            "employee_name": employee.full_name,
+            "status": status,
+        }
         if status in ("present", "half_day"):
             row["available"] += 1
             row[status] += 1
-        elif status == "leave":
-            row["on_leave"] += 1
-        elif status == "absent":
-            row["absent"] += 1
+            row["available_staff"].append(person)
         else:
-            row["not_marked"] += 1
+            if status == "leave":
+                row["on_leave"] += 1
+            elif status == "absent":
+                row["absent"] += 1
+            else:
+                row["not_marked"] += 1
+            row["not_available_staff"].append(person)
 
     departments = []
     for row in groups.values():
         row["capacity_percent"] = round(row["available"] * 100 / row["total"], 1) if row["total"] else 0.0
+        for key in ("available_staff", "not_available_staff"):
+            row[key].sort(key=lambda person: (
+                str(person["employee_name"] or "").casefold(),
+                str(person["employee_code"] or "").casefold(),
+            ))
         departments.append(row)
     departments.sort(key=lambda row: (row["department_id"] == 0, str(row["department"]).casefold()))
 
@@ -97,6 +112,20 @@ def department_headcount(
         "on_leave": sum(row["on_leave"] for row in departments),
         "absent": sum(row["absent"] for row in departments),
         "not_marked": sum(row["not_marked"] for row in departments),
+        "available_staff": sorted(
+            [person for row in departments for person in row["available_staff"]],
+            key=lambda person: (
+                str(person["employee_name"] or "").casefold(),
+                str(person["employee_code"] or "").casefold(),
+            ),
+        ),
+        "not_available_staff": sorted(
+            [person for row in departments for person in row["not_available_staff"]],
+            key=lambda person: (
+                str(person["employee_name"] or "").casefold(),
+                str(person["employee_code"] or "").casefold(),
+            ),
+        ),
     }
     totals["capacity_percent"] = round(totals["available"] * 100 / totals["total"], 1) if totals["total"] else 0.0
     return {

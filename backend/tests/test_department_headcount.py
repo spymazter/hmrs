@@ -78,6 +78,11 @@ def test_department_headcount_is_admin_and_super_manager_only():
             assert row["on_leave"] == 1
             assert row["absent"] == 1
             assert row["not_marked"] == 1
+            assert {person["employee_code"] for person in row["available_staff"]} == {"LED001", "LED002"}
+            assert {person["employee_code"] for person in row["not_available_staff"]} == {"LED003", "LED004", "LED005"}
+            assert all(person["employee_code"] != "LED006" for person in data["totals"]["available_staff"] + data["totals"]["not_available_staff"])
+            assert data["totals"]["available_staff"]
+            assert data["totals"]["not_available_staff"]
 
         for blocked in (hr, manager, employee_user):
             with pytest.raises(HTTPException) as exc:
