@@ -78,6 +78,7 @@ def department_headcount(
         person = {
             "employee_code": employee.employee_code,
             "employee_name": employee.full_name,
+            "department": department_name,
             "status": status,
         }
         if status in ("present", "half_day"):

@@ -98,6 +98,26 @@ function HoverList({ title, people, tone, isAvailable }) {
   )
 }
 
+function RosterList({ title, people, tone, isAvailable }) {
+  return (
+    <div className={`led-roster-panel ${tone}`}>
+      <div className="led-roster-head">
+        <span>{title}</span>
+        <b>{people.length}</b>
+      </div>
+      <div className="led-roster-list">
+        {people.length === 0 && <div className="led-hover-empty">None</div>}
+        {people.map((person) => (
+          <div className="led-roster-chip" key={`${person.employee_code}-${person.status}`}>
+            <span className="led-person-name">{person.employee_name}</span>
+            <small>{personMeta(person, isAvailable)} · {person.department}</small>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function DepartmentHeadcount() {
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -166,7 +186,7 @@ export default function DepartmentHeadcount() {
     <>
       <Card
         title="Staff capacity — LED headcount"
-        subtitle="Department-wise staff available today · students excluded · hover over a tile for names"
+        subtitle="Department-wise staff available today · students excluded · names listed below and on tile hover"
         actions={(
           <button className="btn btn-outline btn-sm" onClick={load} disabled={busy}>
             <RefreshCw size={14} /> Refresh
@@ -250,6 +270,20 @@ export default function DepartmentHeadcount() {
                   </div>
                 </div>
               ))}
+            </div>
+            <div className="led-roster-grid">
+              <RosterList
+                title="Available today"
+                people={totals.available_staff || []}
+                tone="available"
+                isAvailable
+              />
+              <RosterList
+                title="Not available today"
+                people={totals.not_available_staff || []}
+                tone="unavailable"
+                isAvailable={false}
+              />
             </div>
           </div>
         )}

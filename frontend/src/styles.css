@@ -1139,3 +1139,72 @@ body { overscroll-behavior-y: contain; }
   .led-hover-cols { grid-template-columns: 1fr; }
   .led-hover-col ul { max-height: 150px; }
 }
+
+
+/* ---------- Always-visible LED headcount name rosters ---------- */
+.led-roster-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+.led-roster-panel {
+  min-width: 0;
+  padding: 10px;
+  border-radius: 11px;
+  background: rgba(2, 9, 6, .58);
+  border: 1px solid rgba(124, 255, 155, .12);
+}
+.led-roster-panel.unavailable { border-color: rgba(248, 113, 113, .16); }
+.led-roster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.led-roster-panel.available .led-roster-head { color: #7cff9b; }
+.led-roster-panel.unavailable .led-roster-head { color: #fca5a5; }
+.led-roster-head b {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #ecfdf5;
+}
+.led-roster-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.led-roster-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .03);
+  border: 1px solid rgba(124, 255, 155, .06);
+  min-width: 0;
+}
+.led-roster-panel.unavailable .led-roster-chip { border-color: rgba(248, 113, 113, .08); }
+.led-roster-chip small {
+  color: #86efac;
+  opacity: .68;
+  font-size: 8.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.led-roster-panel.unavailable .led-roster-chip small { color: #fca5a5; opacity: .72; }
+@media (max-width: 800px) {
+  .led-roster-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .led-roster-list { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); max-height: 170px; }
+}
