@@ -87,13 +87,14 @@ function personMeta(person, isAvailable) {
   return parts.filter(Boolean).join(' · ')
 }
 
-const RosterList = memo(function RosterList({ title, people, tone, isAvailable }) {
+const RosterList = memo(function RosterList({ title, people, tone, isAvailable, note }) {
   return (
     <div className={`led-roster-panel ${tone}`}>
       <div className="led-roster-head">
         <span>{title}</span>
         <b>{people.length}</b>
       </div>
+      {note && <div className="led-roster-note">{note}</div>}
       <div className="led-roster-list">
         {people.length === 0 && <div className="led-hover-empty">None</div>}
         {people.map((person) => (
@@ -318,6 +319,7 @@ export default function DepartmentHeadcount() {
                 people={totals.not_available_staff || []}
                 tone="unavailable"
                 isAvailable={false}
+                note={totals.hidden_not_available ? `${totals.hidden_not_available} unmapped employee ID(s) hidden` : ''}
               />
             </div>
           </div>

@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,6 +13,16 @@ from app.services.circulars import query_for_user, serialize as serialize_circul
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
 HEADCOUNT_ROLES = {"super manager", "super admin", "superadmin"}
+NN_PLACEHOLDER_RE = re.compile(r"^NN-\d+$", re.IGNORECASE)
+
+
+def _has_employee_name(employee: Employee) -> bool:
+    """True when an employee has a real name rather than only an unmapped ID."""
+    name = (employee.full_name or "").strip()
+    code = (employee.employee_code or "").strip()
+    if not name or name == code:
+        return False
+    return not NN_PLACEHOLDER_RE.match(name)
 
 
 def can_view_department_headcount(user: User) -> bool:
@@ -71,6 +82,7 @@ def department_headcount(
             "not_marked": 0,
             "available_staff": [],
             "not_available_staff": [],
+            "hidden_not_available": 0,
         })
         row["total"] += 1
         record = records_by_employee.get(employee.id)
@@ -92,7 +104,10 @@ def department_headcount(
                 row["absent"] += 1
             else:
                 row["not_marked"] += 1
-            row["not_available_staff"].append(person)
+            if _has_employee_name(employee):
+                row["not_available_staff"].append(person)
+            else:
+                row["hidden_not_available"] += 1
 
     departments = []
     for row in groups.values():
@@ -113,6 +128,7 @@ def department_headcount(
         "on_leave": sum(row["on_leave"] for row in departments),
         "absent": sum(row["absent"] for row in departments),
         "not_marked": sum(row["not_marked"] for row in departments),
+        "hidden_not_available": sum(row["hidden_not_available"] for row in departments),
         "available_staff": sorted(
             [person for row in departments for person in row["available_staff"]],
             key=lambda person: (

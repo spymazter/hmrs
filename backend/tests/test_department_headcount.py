@@ -54,10 +54,17 @@ def test_department_headcount_is_admin_and_super_manager_only():
         not_marked = _employee(db, "LED005", dept, designation)
         student = _employee(db, "LED006", dept, student_designation)
         inactive = _employee(db, "LED007", dept, designation, status="inactive")
+        placeholder = Employee(
+            employee_code="LED008", first_name="NN-9008", last_name="",
+            department_id=dept.id, designation_id=designation.id, status="active",
+        )
+        db.add(placeholder)
+        db.flush()
         today = date.today()
         for employee, status in (
             (present, "present"), (half_day, "half_day"), (on_leave, "leave"),
             (absent, "absent"), (student, "present"), (inactive, "present"),
+            (placeholder, "absent"),
         ):
             db.add(AttendanceRecord(employee_id=employee.id, record_date=today, status=status))
         db.commit()
@@ -71,13 +78,14 @@ def test_department_headcount_is_admin_and_super_manager_only():
         for allowed in (admin, super_manager):
             data = department_headcount(db, allowed)
             row = next(item for item in data["departments"] if item["department_id"] == dept.id)
-            assert row["total"] == 5
+            assert row["total"] == 6
             assert row["available"] == 2
             assert row["present"] == 1
             assert row["half_day"] == 1
             assert row["on_leave"] == 1
-            assert row["absent"] == 1
+            assert row["absent"] == 2
             assert row["not_marked"] == 1
+            assert row["hidden_not_available"] == 1
             assert {person["employee_code"] for person in row["available_staff"]} == {"LED001", "LED002"}
             assert {person["employee_code"] for person in row["not_available_staff"]} == {"LED003", "LED004", "LED005"}
             assert all(person["employee_code"] != "LED006" for person in data["totals"]["available_staff"] + data["totals"]["not_available_staff"])

@@ -1208,3 +1208,6 @@ body { overscroll-behavior-y: contain; }
   content-visibility: auto;
   contain-intrinsic-size: 34px 150px;
 }
+
+.led-roster-note { margin: -3px 0 7px; color: #6ee7b7; opacity: .55; font-size: 9px; }
+.led-roster-panel.unavailable .led-roster-note { color: #fca5a5; }
