@@ -5,6 +5,7 @@ import { CalendarCheck2, ClipboardList, Clock3, Download, FileText, Megaphone, T
 import api from '../api'
 import { useAuth } from '../context/AuthContext'
 import BirthdayAmbience, { isBirthdayToday } from '../components/BirthdayAmbience'
+import DepartmentHeadcount from '../components/DepartmentHeadcount'
 import { Badge, Card, Notice, PageHead, Stat, fmtDate, todayStr } from '../components/ui'
 
 export default function Dashboard() {
@@ -13,6 +14,9 @@ export default function Dashboard() {
   const [circulars, setCirculars] = useState([])
   const [error, setError] = useState('')
   const [birthdayToday, setBirthdayToday] = useState(false)
+  const canViewHeadcount = Boolean(user?.is_admin) || (user?.effective_roles || []).some(
+    (role) => ['super manager', 'super admin', 'superadmin'].includes(String(role?.name || '').trim().toLowerCase()),
+  )
 
   useEffect(() => {
     api.get('/dashboard/summary')
@@ -113,6 +117,12 @@ export default function Dashboard() {
               ))}
             </div>
           </Card>
+        </div>
+      )}
+
+      {canViewHeadcount && (
+        <div style={{ marginBottom: 16 }}>
+          <DepartmentHeadcount />
         </div>
       )}
 

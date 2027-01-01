@@ -1,14 +1,110 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session, joinedload
 
-from app.auth import get_current_user, require, scoped_employee_id
+from app.auth import get_current_user, is_admin, require, scoped_employee_id
 from app.database import get_db
 from app.models import AttendanceRecord, Employee, PayrollPeriod, Payslip, User
+from app.rbac import assigned_role_names
 from app.services.circulars import query_for_user, serialize as serialize_circular
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
+
+HEADCOUNT_ROLES = {"super manager", "super admin", "superadmin"}
+
+
+def can_view_department_headcount(user: User) -> bool:
+    """Department LED headcount is restricted to Admin and Super Manager logins."""
+    return bool(user) and (is_admin(user) or bool(HEADCOUNT_ROLES & assigned_role_names(user)))
+
+
+@router.get("/department-headcount")
+def department_headcount(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Department-wise staff available today (Admin and Super Manager only)."""
+    if not can_view_department_headcount(user):
+        raise HTTPException(403, "Department headcount is available only to Admin and Super Manager logins")
+
+    today = date.today()
+    employees = (
+        db.query(Employee)
+        .options(joinedload(Employee.department), joinedload(Employee.designation))
+        .filter(Employee.status == "active")
+        .all()
+    )
+    # Student designations are training records, not staff capacity.
+    employees = [
+        employee for employee in employees
+        if not (
+            employee.designation
+            and (employee.designation.name or "").strip().casefold() == "student"
+        )
+    ]
+    records_by_employee = {}
+    if employees:
+        records = (
+            db.query(AttendanceRecord)
+            .filter(
+                AttendanceRecord.record_date == today,
+                AttendanceRecord.employee_id.in_([employee.id for employee in employees]),
+            )
+            .all()
+        )
+        records_by_employee = {record.employee_id: record for record in records}
+
+    groups: dict[int, dict] = {}
+    for employee in employees:
+        department_id = employee.department_id or 0
+        department_name = employee.department.name if employee.department else "Unassigned"
+        row = groups.setdefault(department_id, {
+            "department_id": employee.department_id,
+            "department": department_name,
+            "total": 0,
+            "available": 0,
+            "present": 0,
+            "half_day": 0,
+            "on_leave": 0,
+            "absent": 0,
+            "not_marked": 0,
+        })
+        row["total"] += 1
+        record = records_by_employee.get(employee.id)
+        status = record.status if record else "not_marked"
+        if status in ("present", "half_day"):
+            row["available"] += 1
+            row[status] += 1
+        elif status == "leave":
+            row["on_leave"] += 1
+        elif status == "absent":
+            row["absent"] += 1
+        else:
+            row["not_marked"] += 1
+
+    departments = []
+    for row in groups.values():
+        row["capacity_percent"] = round(row["available"] * 100 / row["total"], 1) if row["total"] else 0.0
+        departments.append(row)
+    departments.sort(key=lambda row: (row["department_id"] == 0, str(row["department"]).casefold()))
+
+    totals = {
+        "total": sum(row["total"] for row in departments),
+        "available": sum(row["available"] for row in departments),
+        "present": sum(row["present"] for row in departments),
+        "half_day": sum(row["half_day"] for row in departments),
+        "on_leave": sum(row["on_leave"] for row in departments),
+        "absent": sum(row["absent"] for row in departments),
+        "not_marked": sum(row["not_marked"] for row in departments),
+    }
+    totals["capacity_percent"] = round(totals["available"] * 100 / totals["total"], 1) if totals["total"] else 0.0
+    return {
+        "date": today.isoformat(),
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "totals": totals,
+        "departments": departments,
+    }
 
 
 @router.get("/summary")
