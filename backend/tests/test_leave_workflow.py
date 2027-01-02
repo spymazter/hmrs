@@ -492,6 +492,42 @@ def test_lop_is_unlimited_only_after_paid_leave_balances_exhausted():
         db.close()
 
 
+def test_contract_consultant_annual_leave_policy_has_no_carryover_or_cl_rh():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin_role = _role(db, "AdminContractLeave", ALL_LEAVE_CODES)
+        admin = _user(db, "admin-contract-leave", admin_role)
+        consultant = _employee(db, "CONSULT24", "9451", doj=date(2026, 5, 6))
+        consultant.employment_type = "Contract"
+        consultant.contract_leave_days = 24
+        staff = _employee(db, "CONTRACT18", "9452", doj=date(2026, 11, 24))
+        staff.employment_type = "Contract"
+        staff.contract_leave_days = 18
+        db.flush()
+
+        for employee, days in ((consultant, 24), (staff, 18)):
+            balances = {
+                row["leave_type_code"]: row
+                for row in leave_balances(db, employee, 2027, reference_date=date(2027, 1, 2))
+            }
+            assert balances["EL"]["quota"] == days
+            assert balances["EL"]["source"] == "contract"
+            assert balances["CL"]["quota"] == 0
+            assert balances["RH"]["quota"] == 0
+            assert balances["LOP"]["unlimited"] is True
+
+        earned = _leave_type(db, "EL")
+        casual = _leave_type(db, "CL")
+        # Contract annual leave is available immediately (no 1-year restriction).
+        request = _apply(db, admin, staff, earned, date(2027, 1, 4), date(2027, 1, 5))
+        assert request.status == "pending"
+        with pytest.raises(HTTPException, match="not applicable to contract employees"):
+            _apply(db, admin, staff, casual, date(2027, 1, 6), date(2027, 1, 6))
+    finally:
+        db.close()
+
+
 def test_new_employee_el_after_one_year_and_no_rh_first_six_months():
     _, Session = sample_db()
     db = Session()

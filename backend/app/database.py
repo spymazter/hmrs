@@ -69,6 +69,7 @@ _COLUMN_MIGRATIONS = {
         "bank_ifsc": "VARCHAR(20)",
         "employment_type": "VARCHAR(30) DEFAULT 'Permanent'",
         "contract_end_date": "DATE",
+        "contract_leave_days": "INTEGER",
         "staff_category": "VARCHAR(30) DEFAULT 'Employee'",
     },
     "letters": {

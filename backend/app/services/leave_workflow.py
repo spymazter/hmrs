@@ -106,6 +106,14 @@ def effective_quota_for(
     code = code_for(leave_type)
     if code == "LOP":
         return 0.0, "unlimited"
+    # Contract employees use one annual leave bucket (stored as EL) with
+    # no carry-over; their CL/RH entitlements are disabled.
+    contract_days = int(employee.contract_leave_days or 0) if employee else 0
+    if employee and employee.employment_type == "Contract" and contract_days > 0:
+        if code == "EL":
+            return float(contract_days), "contract"
+        if code in ("CL", "RH"):
+            return 0.0, "contract"
     base_quota, source = quota_for(db, employee, leave_type, year)
     doj = employee.date_of_joining if employee else None
     ref = reference_date or date.today()
@@ -303,9 +311,19 @@ def _ensure_quota(
         if code == "RH":
             raise HTTPException(400, f"Only {quota:g} restricted holidays are allowed per year")
         if code == "CL" and quota == 0:
+            if employee.employment_type == "Contract":
+                raise HTTPException(
+                    400,
+                    "Casual Leave is not applicable to contract employees; use their annual Earned Leave entitlement",
+                )
             raise HTTPException(
                 400,
                 "No Casual Leave is available yet - 1 CL is credited after each completed month of service",
+            )
+        if code == "RH" and quota == 0 and employee.employment_type == "Contract":
+            raise HTTPException(
+                400,
+                "Restricted Holiday is not applicable to contract employees; use their annual Earned Leave entitlement",
             )
         raise HTTPException(
             400,
@@ -402,7 +420,10 @@ def validate_application(
         raise HTTPException(400, "Leave applications must stay within one calendar year")
     code = code_for(leave_type)
     doj = employee.date_of_joining
-    if doj and code == "EL" and from_date < _add_months(doj, 12):
+    contract_leave = (
+        employee.employment_type == "Contract" and int(employee.contract_leave_days or 0) > 0
+    )
+    if doj and code == "EL" and not contract_leave and from_date < _add_months(doj, 12):
         raise HTTPException(
             400, "Earned Leave (EL) becomes available only after completing 1 year of service",
         )
