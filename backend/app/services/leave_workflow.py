@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.auth import can, is_admin
 from app.models import (
-    AuditLog, Employee, LeaveQuota, LeaveRequest, LeaveType, PunchLog,
-    RestrictedHoliday, User,
+    AuditLog, Department, Employee, LeaveQuota, LeaveRequest, LeaveType,
+    PunchLog, RestrictedHoliday, User,
 )
 
 FINAL_STATUSES = {"approved"}
@@ -441,6 +441,40 @@ def validate_application(
     )
 
 
+COUNSELLING_DEPARTMENT_NAME = "counselling"
+COUNSELLING_APPROVER_USERNAMES = frozenset({"suma", "prabhushankar"})
+
+
+def is_counselling_approver(user: User) -> bool:
+    """Named Counselling approvers: Suma (department manager) and Prabhushankar."""
+    return (user.username or "").strip().casefold() in COUNSELLING_APPROVER_USERNAMES
+
+
+def is_counselling_employee(db: Session, employee: Employee | None) -> bool:
+    if not employee or not employee.department_id:
+        return False
+    department = db.get(Department, employee.department_id)
+    return bool(
+        department
+        and (department.name or "").strip().casefold() == COUNSELLING_DEPARTMENT_NAME
+    )
+
+
+def can_approve_leave(db: Session, user: User, employee: Employee | None) -> bool:
+    """Counselling leave can only be approved by Suma or Prabhushankar."""
+    if is_counselling_employee(db, employee):
+        return is_counselling_approver(user)
+    return True
+
+
+def ensure_leave_approver(db: Session, user: User, employee: Employee | None) -> None:
+    if not can_approve_leave(db, user, employee):
+        raise HTTPException(
+            403,
+            "Only the Counselling manager (Suma) and Prabhushankar can approve Counselling leave",
+        )
+
+
 def visible_employee_ids(db: Session, user: User) -> list[int] | None:
     """Employees whose leave data this user may see; None means all."""
     if is_admin(user) or can(user, "leave.final_approve") or can(user, "leave.verify"):
@@ -452,7 +486,19 @@ def visible_employee_ids(db: Session, user: User) -> list[int] | None:
             row.id for row in db.query(Employee)
             .filter(Employee.manager_id == user.employee_id).all()
         ]
-        return sorted({user.employee_id, *reports})
+        ids = {user.employee_id, *reports}
+        if is_counselling_approver(user):
+            department = (
+                db.query(Department)
+                .filter(Department.name.ilike(COUNSELLING_DEPARTMENT_NAME))
+                .first()
+            )
+            if department:
+                ids.update(
+                    row.id for row in db.query(Employee)
+                    .filter(Employee.department_id == department.id).all()
+                )
+        return sorted(ids)
     scoped = user.employee_id if user.employee_id and not can(user, "employee.view") else None
     if scoped:
         return [scoped]
@@ -469,7 +515,16 @@ def can_apply_for(db: Session, user: User, employee: Employee) -> bool:
     return False
 
 
-def can_manager_approve(user: User, employee: Employee) -> bool:
+def can_manager_approve(db: Session, user: User, employee: Employee) -> bool:
+    if is_counselling_employee(db, employee):
+        return bool(
+            is_counselling_approver(user)
+            and (
+                is_admin(user)
+                or can(user, "leave.manager_approve")
+                or can(user, "leave.final_approve")
+            )
+        )
     if is_admin(user) or can(user, "leave.final_approve"):
         return True
     return bool(
@@ -521,6 +576,7 @@ def verify_leave(
     leave_type = db.get(LeaveType, leave.leave_type_id)
     if not employee or not leave_type:
         raise HTTPException(400, "Leave request has incomplete employee or leave type data")
+    ensure_leave_approver(db, user, employee)
     validate_application(
         db, employee, leave_type, leave.from_date, leave.to_date,
         leave.restricted_holiday_id, exclude_id=leave.id,
@@ -543,7 +599,8 @@ def manager_approve(
     if leave.status != "pending":
         raise HTTPException(400, "Only pending applications can be manager-approved")
     employee = db.get(Employee, leave.employee_id)
-    if not employee or not can_manager_approve(user, employee):
+    ensure_leave_approver(db, user, employee)
+    if not employee or not can_manager_approve(db, user, employee):
         raise HTTPException(403, "You can only approve leave for your direct reports")
     leave.manager_approved_by = user.id
     leave.manager_approved_at = datetime.now()
@@ -563,6 +620,7 @@ def final_approve(
     leave_type = db.get(LeaveType, leave.leave_type_id)
     if not employee or not leave_type:
         raise HTTPException(400, "Leave request has incomplete employee or leave type data")
+    ensure_leave_approver(db, user, employee)
     validate_application(
         db, employee, leave_type, leave.from_date, leave.to_date,
         leave.restricted_holiday_id, exclude_id=leave.id,
@@ -591,6 +649,8 @@ def reject_leave(
         raise HTTPException(400, "This leave request is already rejected")
     if not reason or not reason.strip():
         raise HTTPException(400, "A rejection reason is required")
+    employee = db.get(Employee, leave.employee_id)
+    ensure_leave_approver(db, user, employee)
     now = datetime.now()
     leave.status = "rejected"
     leave.rejected_by = user.id

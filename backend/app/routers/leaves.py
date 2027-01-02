@@ -22,9 +22,10 @@ from app.schemas import (
 from app.services.attendance import recompute_records, refresh_holiday_reports
 from app.services.leave_reports import build_ready_reckoner, build_ready_reckoner_xlsx
 from app.services.leave_workflow import (
-    can_apply_for, code_for, leave_balances, leave_type_by_code, log_action,
-    manager_approve, final_approve, reject_leave, validate_application,
-    verify_leave, visible_employee_ids,
+    can_apply_for, code_for, is_counselling_approver, is_counselling_employee,
+    leave_balances, leave_type_by_code, log_action, manager_approve,
+    final_approve, reject_leave, validate_application, verify_leave,
+    visible_employee_ids,
 )
 from app.utils import parse_date, round2, to_csv
 
@@ -777,7 +778,13 @@ def reject_leave_request(
         raise HTTPException(404, "Leave request not found")
     employee = db.get(Employee, leave.employee_id)
     if not is_admin(user) and not can(user, "leave.verify") and not can(user, "leave.final_approve"):
-        if not employee or not user.employee_id or employee.manager_id != user.employee_id:
+        if is_counselling_employee(db, employee):
+            if not is_counselling_approver(user):
+                raise HTTPException(
+                    403,
+                    "Only the Counselling manager (Suma) and Prabhushankar can decide Counselling leave",
+                )
+        elif not employee or not user.employee_id or employee.manager_id != user.employee_id:
             raise HTTPException(403, "You can only reject leave for your direct reports")
     reject_leave(db, leave, user, payload.reason)
     db.commit()

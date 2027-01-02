@@ -10,8 +10,9 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.models import (
-    AttendanceRecord, Employee, LeaveRequest, LeaveType, PayrollPeriod,
-    PunchLog, RestrictedHoliday, Role, SalaryStructure, Shift, User,
+    AttendanceRecord, Department, Employee, LeaveRequest, LeaveType,
+    PayrollPeriod, PunchLog, RestrictedHoliday, Role, SalaryStructure,
+    Shift, User,
 )
 from app.routers import leaves as leaves_router, master as master_router
 from app.schemas import (
@@ -211,6 +212,93 @@ def test_super_manager_direct_decision_override_and_final_lock():
         with pytest.raises(HTTPException) as exc:
             leaves_router.final_approve_leave(locked.id, db, superuser)
         assert exc.value.status_code == 400
+    finally:
+        db.close()
+
+
+def test_counselling_leave_only_suma_and_prabhushankar_can_approve():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        admin_role = _role(db, "Admin", ALL_LEAVE_CODES)
+        manager_role = _role(db, "Department Manager", [
+            "dashboard.view", "self.portal", "leave.view", "leave.manager_approve",
+        ])
+        employee_role = _role(db, "Employee", ["self.portal", "leave.view", "leave.manage"])
+        general = db.query(Shift).filter(Shift.name == "General").first()
+        counselling = Department(name="COUNSELLING")
+        db.add(counselling)
+        db.flush()
+
+        suma_emp = _employee(db, "EMP004", "9401", general)
+        suma_emp.department_id = counselling.id
+        prabhu_emp = _employee(db, "DEV-622", "9402", general)
+        asha_emp = _employee(db, "DEV-308", "9403", general)
+        geetha_emp = _employee(db, "DEV-665", "9404", general)
+        report = _employee(db, "DEV-684", "9405", general, suma_emp)
+        report.department_id = counselling.id
+        geetha_report = _employee(db, "DEV-696", "9406", general, geetha_emp)
+        geetha_report.department_id = counselling.id
+        other = _employee(db, "DEV-999", "9407", general)
+
+        suma = _user(db, "suma", manager_role, suma_emp)
+        prabhushankar = _user(db, "prabhushankar", admin_role, prabhu_emp)
+        asha = _user(db, "asha", admin_role, asha_emp)
+        geetha = _user(db, "geetha", manager_role, geetha_emp)
+        report_user = _user(db, "anusha", employee_role, report)
+        casual = _leave_type(db, "CL")
+        db.commit()
+
+        # Suma sees all Counselling employees, including one assigned to another manager.
+        from app.services.leave_workflow import visible_employee_ids
+        assert {geetha_report.id, report.id}.issubset(set(visible_employee_ids(db, suma)))
+
+        leave = _apply(db, report_user, report, casual, date(2027, 1, 4), date(2027, 1, 4))
+        # Asha (admin) and Geetha (allotted manager) cannot approve Counselling leave.
+        for blocked in (asha, geetha):
+            with pytest.raises(HTTPException) as exc:
+                leaves_router.manager_approve_leave(leave.id, db, blocked)
+            assert exc.value.status_code == 403
+
+        # Suma can approve the Counselling request.
+        approved = leaves_router.manager_approve_leave(leave.id, db, suma)
+        assert approved.status == "manager_approved"
+        assert approved.manager_approved_by == suma.id
+
+        # Asha cannot verify, finally approve or reject Counselling leave.
+        with pytest.raises(HTTPException) as exc:
+            leaves_router.verify_leave_request(
+                leave.id, LeaveVerifyIn(notes="Asha check"), db, asha,
+            )
+        assert exc.value.status_code == 403
+        with pytest.raises(HTTPException) as exc:
+            leaves_router.final_approve_leave(leave.id, db, asha)
+        assert exc.value.status_code == 403
+        with pytest.raises(HTTPException) as exc:
+            leaves_router.reject_leave_request(
+                leave.id, LeaveRejectIn(reason="Asha reject"), db, asha,
+            )
+        assert exc.value.status_code == 403
+
+        # Prabhushankar can verify and finally approve.
+        verified = leaves_router.verify_leave_request(
+            leave.id, LeaveVerifyIn(notes="Checked"), db, prabhushankar,
+        )
+        assert verified.status == "verified"
+        final = leaves_router.final_approve_leave(leave.id, db, prabhushankar)
+        assert final.status == "approved"
+
+        # Suma can also handle a Counselling employee assigned to another manager.
+        geetha_leave = _apply(db, asha, geetha_report, casual, date(2027, 1, 5), date(2027, 1, 5))
+        with pytest.raises(HTTPException) as exc:
+            leaves_router.manager_approve_leave(geetha_leave.id, db, geetha)
+        assert exc.value.status_code == 403
+        handled = leaves_router.manager_approve_leave(geetha_leave.id, db, suma)
+        assert handled.status == "manager_approved"
+
+        # Non-Counselling leave can still be approved by Asha as before.
+        other_leave = _apply(db, asha, other, casual, date(2027, 1, 6), date(2027, 1, 6))
+        assert leaves_router.manager_approve_leave(other_leave.id, db, asha).status == "manager_approved"
     finally:
         db.close()
 
