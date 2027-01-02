@@ -443,17 +443,19 @@ def validate_application(
 
 def visible_employee_ids(db: Session, user: User) -> list[int] | None:
     """Employees whose leave data this user may see; None means all."""
-    scoped = user.employee_id if user.employee_id and not can(user, "employee.view") else None
-    if scoped:
-        return [scoped]
     if is_admin(user) or can(user, "leave.final_approve") or can(user, "leave.verify"):
         return None
+    # Department/team managers must see direct reports even when their role
+    # does not include the general employee.view permission.
     if can(user, "leave.manager_approve") and user.employee_id:
         reports = [
             row.id for row in db.query(Employee)
             .filter(Employee.manager_id == user.employee_id).all()
         ]
         return sorted({user.employee_id, *reports})
+    scoped = user.employee_id if user.employee_id and not can(user, "employee.view") else None
+    if scoped:
+        return [scoped]
     return None
 
 

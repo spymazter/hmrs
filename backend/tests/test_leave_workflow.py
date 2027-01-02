@@ -432,6 +432,36 @@ def test_new_employee_cl_monthly_accrual_and_three_day_limit():
         db.close()
 
 
+def test_department_manager_without_employee_view_sees_direct_reports_leave():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        manager_role = _role(db, "Department Manager", [
+            "dashboard.view", "self.portal", "leave.view", "leave.manager_approve",
+        ])
+        employee_role = _role(db, "Employee", ["self.portal", "leave.view", "leave.manage"])
+        manager_emp = _employee(db, "DEPTSUM", "9461", doj=date(2024, 1, 1))
+        report = _employee(db, "DEPTREP", "9462", doj=date(2024, 1, 1), manager=manager_emp)
+        other = _employee(db, "DEPTOTH", "9463", doj=date(2024, 1, 1))
+        manager = _user(db, "dept-suma", manager_role, manager_emp)
+        report_user = _user(db, "dept-anusha", employee_role, report)
+        db.commit()
+        casual = _leave_type(db, "CL")
+        req = _apply(db, report_user, report, casual, date(2027, 1, 4), date(2027, 1, 4))
+        db.add(LeaveRequest(
+            employee_id=other.id, leave_type_id=casual.id,
+            from_date=date(2027, 1, 5), to_date=date(2027, 1, 5), status="pending",
+        ))
+        db.commit()
+
+        from app.services.leave_workflow import visible_employee_ids
+        assert visible_employee_ids(db, manager) == sorted([manager_emp.id, report.id])
+        rows = leaves_router.list_requests(None, None, db, manager)
+        assert {row.id for row in rows} == {req.id}
+    finally:
+        db.close()
+
+
 def test_completed_one_year_employees_get_full_cl_el_rh_balances():
     _, Session = sample_db()
     db = Session()
