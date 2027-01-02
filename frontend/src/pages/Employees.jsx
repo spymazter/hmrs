@@ -19,7 +19,7 @@ const HR_FIELDS = [
 
 const EMPTY = {
   employee_code: '', first_name: '', last_name: '', email: '', phone: '',
-  gender: '', date_of_birth: '', date_of_joining: todayStr(), employment_type: 'Permanent', contract_end_date: '', contract_leave_days: '', staff_category: 'Employee', status: 'active', device_user_id: '',
+  gender: '', date_of_birth: '', date_of_joining: todayStr(), employment_type: 'Permanent', contract_end_date: '', contract_leave_days: '', biometric_exempt: false, biometric_exempt_note: '', staff_category: 'Employee', status: 'active', device_user_id: '',
   department_id: '', designation_id: '', shift_id: '', shift_group_id: '', location_id: '', manager_id: '',
   nominee_name: '', nominee_relationship: '',
   ctc: '', probation_months: '', confirmation_date: '', father_or_spouse_name: '',
@@ -267,6 +267,17 @@ export default function Employees() {
                 <input type="number" min="0" max="365" value={form.contract_leave_days ?? ''} onChange={(e) => setForm({ ...form, contract_leave_days: e.target.value })} placeholder="e.g. 24 or 18" />
               </Field>
             </>
+          )}
+          <Field label="Biometric attendance" hint="Mark if this employee never punches the biometric device">
+            <label className="field-inline" style={{ cursor: 'pointer', paddingTop: 8 }}>
+              <input type="checkbox" checked={Boolean(form.biometric_exempt)} onChange={(e) => setForm({ ...form, biometric_exempt: e.target.checked, ...(e.target.checked ? {} : { biometric_exempt_note: '' }) })} />
+              Biometric punch exception
+            </label>
+          </Field>
+          {form.biometric_exempt && (
+            <Field label="Biometric exception note">
+              <input value={form.biometric_exempt_note || ''} onChange={(e) => setForm({ ...form, biometric_exempt_note: e.target.value })} placeholder="e.g. Consultant — does not punch device" />
+            </Field>
           )}
           <Field label="Status"><SearchableSelect value={form.status} onChange={(v) => setForm({ ...form, status: v })} options={STATUS_OPTIONS} clearable={false} /></Field>
           {!editing && (

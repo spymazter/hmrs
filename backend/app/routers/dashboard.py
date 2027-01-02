@@ -53,6 +53,7 @@ def department_headcount(
             employee.designation
             and (employee.designation.name or "").strip().casefold() == "student"
         )
+        and not employee.biometric_exempt
     ]
     records_by_employee = {}
     if employees:

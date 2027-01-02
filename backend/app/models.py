@@ -213,6 +213,8 @@ class Employee(Base):
     employment_type = Column(String(30), default="Permanent")  # Permanent / Contract
     contract_end_date = Column(Date)
     contract_leave_days = Column(Integer)  # Annual contract leave entitlement (no carry-over)
+    biometric_exempt = Column(Boolean, default=False)  # Does not punch the biometric device
+    biometric_exempt_note = Column(String(255))
     staff_category = Column(String(30), default="Employee")  # Employee / Consultant
     status = Column(String(30), default="active")  # active / inactive / left
     device_user_id = Column(String(50), unique=True, index=True)

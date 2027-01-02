@@ -19,6 +19,7 @@ export default function Leaves() {
   const isManager = has('leave.manager_approve') || user?.is_admin
   const isFinal = has('leave.final_approve') || user?.is_admin
   const canViewReckoner = has('leave.quota.manage', 'leave.final_approve') || user?.is_admin
+  const canManageContractPolicies = canViewReckoner
 
   const [rows, setRows] = useState([])
   const [types, setTypes] = useState([])
@@ -44,6 +45,8 @@ export default function Leaves() {
   const [reckonerBusy, setReckonerBusy] = useState(false)
   const [form, setForm] = useState({ employee_id: user?.employee_id || '', leave_type_id: '', from_date: todayStr(), to_date: todayStr(), reason: '', is_full_day: true, restricted_holiday_id: '' })
   const [quotaForm, setQuotaForm] = useState({ employee_id: '', leave_type_id: '', days: '' })
+  const [contractPolicies, setContractPolicies] = useState([])
+  const [policyModal, setPolicyModal] = useState(null)
   const [rhForm, setRhForm] = useState({ holiday_date: '', name: '', reason: '' })
 
   const load = () => {
@@ -56,6 +59,9 @@ export default function Leaves() {
       api.get(`/leaves/quotas?year=${year}`).then((r) => setQuotas(r.data)).catch(() => {})
     }
     api.get(`/leaves/holiday-list?year=${year}`).then((r) => setHolidayList(r.data)).catch(() => {})
+    if (canManageContractPolicies) {
+      api.get('/leaves/contract-policies').then((r) => setContractPolicies(r.data)).catch(() => {})
+    }
     if (has('employee.view')) api.get('/employees?limit=500').then((r) => setEmployees(r.data.items)).catch(() => {})
   }
 
@@ -142,6 +148,20 @@ export default function Leaves() {
     }),
     'Yearly quota saved',
   )
+
+  const saveContractPolicy = () => {
+    if (!policyModal) return
+    const payload = {
+      employment_type: policyModal.employment_type || 'Contract',
+      contract_end_date: policyModal.contract_end_date || null,
+      contract_leave_days: policyModal.contract_leave_days === '' || policyModal.contract_leave_days == null
+        ? null
+        : Number(policyModal.contract_leave_days),
+      biometric_exempt: Boolean(policyModal.biometric_exempt),
+      biometric_exempt_note: policyModal.biometric_exempt_note || '',
+    }
+    report(api.put(`/leaves/contract-policies/${policyModal.id}`, payload).then(() => setPolicyModal(null)), 'Consultant leave policy updated')
+  }
 
   const uploadQuota = () => {
     if (!quotaFile) { setError('Choose a quota file first'); return }
@@ -344,6 +364,30 @@ export default function Leaves() {
         </Card>
       )}
 
+      {canManageContractPolicies && (
+        <Card
+          title="Consultant & contract leave management"
+          subtitle="Manage annual contract leave (EL), contract dates and biometric punch exceptions. Contract leave does not carry over."
+          style={{ marginBottom: 16 }}
+          actions={<button className="btn btn-outline btn-sm" onClick={() => {
+            api.get('/leaves/contract-policies').then((r) => setContractPolicies(r.data)).catch((err) => setError(errorMessage(err)))
+          }}><RefreshCw size={14} /> Refresh</button>}
+        >
+          <DataTable rows={contractPolicies} emptyText="No contract employees or consultants found" columns={[
+            { label: 'Employee', render: (r) => <><span className="strong">{r.full_name}</span><span className="sub">{r.employee_code}</span></> },
+            { label: 'Category', render: (r) => <Badge status={r.staff_category === 'Consultant' ? 'info' : 'active'}>{r.staff_category}</Badge> },
+            { label: 'Employment', render: (r) => <><Badge status={r.employment_type === 'Contract' ? 'approved' : 'inactive'}>{r.employment_type}</Badge>{r.contract_end_date && <span className="sub">Ends {r.contract_end_date}</span>}</> },
+            { label: 'Annual leave days', render: (r) => <span className="strong">{r.employment_type === 'Contract' && r.contract_leave_days != null ? `${r.contract_leave_days} days` : '—'}</span> },
+            { label: 'Biometric exception', render: (r) => r.biometric_exempt ? <><Badge status="pending">Exempt</Badge>{r.biometric_exempt_note && <span className="sub">{r.biometric_exempt_note}</span>}</> : '—' },
+            { label: 'Actions', className: 'text-right', render: (r) => <button className="btn btn-outline btn-sm" onClick={() => setPolicyModal({ ...r, contract_end_date: r.contract_end_date || '', contract_leave_days: r.contract_leave_days ?? '', biometric_exempt_note: r.biometric_exempt_note || '' })}>Edit policy</button> },
+          ]} />
+          <div className="muted" style={{ fontSize: 11.5, marginTop: 12, lineHeight: 1.6 }}>
+            Contract staff receive their annual entitlement in <strong>Earned Leave (EL)</strong>; CL and RH are disabled for them and balances reset every calendar year.
+            Biometric-exempt employees are excluded from the biometric attendance headcount and can be noted with a reason.
+          </div>
+        </Card>
+      )}
+
       {isHR && (
         <>
           <Card title="HR yearly leave mapping" subtitle="CL 12 · EL 18 · RH 2. Apply to all employees or map one employee.">
@@ -477,6 +521,44 @@ export default function Leaves() {
           <Field label="Duration"><SearchableSelect value={form.is_full_day} onChange={(v) => setForm({ ...form, is_full_day: v })} options={[{ value: true, label: 'Full day' }, { value: false, label: 'Half day' }]} clearable={false} /></Field>
           <Field label="Reason" full><textarea rows="3" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
         </div>
+      </Modal>
+
+      <Modal
+        open={!!policyModal}
+        onClose={() => setPolicyModal(null)}
+        title={policyModal ? `Edit consultant leave policy — ${policyModal.full_name}` : 'Edit consultant leave policy'}
+        footer={<><button className="btn btn-outline" onClick={() => setPolicyModal(null)}>Cancel</button><button className="btn btn-primary" onClick={saveContractPolicy}>Save policy</button></>}
+      >
+        {policyModal && (
+          <div className="form-grid">
+            <Field label="Employee" full><strong>{policyModal.full_name} · {policyModal.employee_code}</strong></Field>
+            <Field label="Employment type">
+              <SearchableSelect
+                value={policyModal.employment_type}
+                onChange={(v) => setPolicyModal({ ...policyModal, employment_type: v })}
+                options={[{ value: 'Contract', label: 'Contract' }, { value: 'Permanent', label: 'Permanent' }]}
+                clearable={false}
+              />
+            </Field>
+            <Field label="Annual leave days" hint="Stored as Earned Leave (EL) for contract staff; no carry-over">
+              <input type="number" min="0" max="365" value={policyModal.contract_leave_days ?? ''} onChange={(e) => setPolicyModal({ ...policyModal, contract_leave_days: e.target.value })} />
+            </Field>
+            <Field label="Contract end date" hint="Optional here; used for renewal notifications">
+              <input type="date" value={policyModal.contract_end_date || ''} onChange={(e) => setPolicyModal({ ...policyModal, contract_end_date: e.target.value })} />
+            </Field>
+            <Field label="Biometric attendance">
+              <label className="field-inline" style={{ cursor: 'pointer', paddingTop: 8 }}>
+                <input type="checkbox" checked={Boolean(policyModal.biometric_exempt)} onChange={(e) => setPolicyModal({ ...policyModal, biometric_exempt: e.target.checked })} />
+                Exempt — does not punch biometric device
+              </label>
+            </Field>
+            {policyModal.biometric_exempt && (
+              <Field label="Exception note" full>
+                <input value={policyModal.biometric_exempt_note || ''} onChange={(e) => setPolicyModal({ ...policyModal, biometric_exempt_note: e.target.value })} placeholder="Reason or note" />
+              </Field>
+            )}
+          </div>
+        )}
       </Modal>
     </>
   )

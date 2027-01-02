@@ -25,7 +25,8 @@ EMPLOYEE_EXPORT_HEADERS = [
     "Address", "Date of Joining", "Status", "Department", "Designation", "Shift",
     "Shift Group", "Location", "Reporting Manager", "Created At",
     "Nominee Name", "Nominee Relationship",
-    "Employment Type", "Contract End Date", "Contract Leave Days", "Category",
+    "Employment Type", "Contract End Date", "Contract Leave Days",
+    "Biometric Exempt", "Biometric Exception Note", "Category",
 ]
 
 
@@ -60,6 +61,8 @@ def _employee_export_row(employee: Employee) -> dict:
         employee.employment_type or "Permanent",
         employee.contract_end_date,
         employee.contract_leave_days,
+        "Yes" if employee.biometric_exempt else "No",
+        employee.biometric_exempt_note,
         employee.staff_category or "Employee",
     ]
     return {

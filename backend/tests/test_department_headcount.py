@@ -98,3 +98,24 @@ def test_department_headcount_is_admin_and_super_manager_only():
             assert exc.value.status_code == 403
     finally:
         db.close()
+
+
+def test_department_headcount_excludes_biometric_exempt_employees():
+    _, Session = sample_db()
+    db = Session()
+    try:
+        dept = Department(name="Exempt Dept", code="EXEMPT")
+        db.add(dept)
+        db.flush()
+        counted = _employee(db, "EX001", dept)
+        exempt = _employee(db, "EX002", dept)
+        exempt.biometric_exempt = True
+        db.flush()
+        db.commit()
+        admin = _user(db, "exempt-admin", "Admin")
+        data = department_headcount(db, admin)
+        row = next(item for item in data["departments"] if item["department_id"] == dept.id)
+        assert row["total"] == 1
+        assert {person["employee_code"] for person in row["not_available_staff"]} == {"EX001"}
+    finally:
+        db.close()

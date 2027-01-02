@@ -302,6 +302,8 @@ class EmployeeBase(BaseModel):
     employment_type: str = "Permanent"
     contract_end_date: Optional[date] = None
     contract_leave_days: Optional[int] = None
+    biometric_exempt: bool = False
+    biometric_exempt_note: Optional[str] = None
     staff_category: str = "Employee"
     status: str = "active"
     device_user_id: Optional[str] = None
@@ -350,6 +352,8 @@ class EmployeeUpdate(BaseModel):
     employment_type: Optional[str] = None
     contract_end_date: Optional[date] = None
     contract_leave_days: Optional[int] = None
+    biometric_exempt: Optional[bool] = None
+    biometric_exempt_note: Optional[str] = None
     staff_category: Optional[str] = None
     status: Optional[str] = None
     device_user_id: Optional[str] = None
@@ -645,6 +649,14 @@ class LeaveBalanceOut(BaseModel):
     remaining: float
     source: str = "default"
     unlimited: bool = False
+
+
+class ContractPolicyUpdate(BaseModel):
+    employment_type: Optional[str] = None
+    contract_end_date: Optional[date] = None
+    contract_leave_days: Optional[int] = Field(default=None, ge=0, le=365)
+    biometric_exempt: Optional[bool] = None
+    biometric_exempt_note: Optional[str] = None
 
 
 class RestrictedHolidayIn(BaseModel):

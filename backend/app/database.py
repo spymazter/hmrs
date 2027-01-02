@@ -70,6 +70,8 @@ _COLUMN_MIGRATIONS = {
         "employment_type": "VARCHAR(30) DEFAULT 'Permanent'",
         "contract_end_date": "DATE",
         "contract_leave_days": "INTEGER",
+        "biometric_exempt": "BOOLEAN DEFAULT 0",
+        "biometric_exempt_note": "VARCHAR(255)",
         "staff_category": "VARCHAR(30) DEFAULT 'Employee'",
     },
     "letters": {

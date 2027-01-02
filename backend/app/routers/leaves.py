@@ -6,17 +6,18 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.auth import can, is_admin, require
 from app.database import get_db
 from app.models import (
-    Employee, Holiday, LeaveQuota, LeaveRequest, LeaveType, RestrictedHoliday, User,
+    AuditLog, Employee, Holiday, LeaveQuota, LeaveRequest, LeaveType, RestrictedHoliday, User,
 )
 from app.schemas import (
-    HolidayListItem, LeaveBalanceOut, LeaveQuotaIn, LeaveQuotaOut, LeaveRejectIn,
-    LeaveRequestCreate, LeaveRequestOut, LeaveVerifyIn, RestrictedHolidayIn,
-    RestrictedHolidayOut,
+    ContractPolicyUpdate, HolidayListItem, LeaveBalanceOut, LeaveQuotaIn, LeaveQuotaOut,
+    LeaveRejectIn, LeaveRequestCreate, LeaveRequestOut, LeaveVerifyIn,
+    RestrictedHolidayIn, RestrictedHolidayOut,
 )
 from app.services.attendance import recompute_records, refresh_holiday_reports
 from app.services.leave_reports import build_ready_reckoner, build_ready_reckoner_xlsx
@@ -183,6 +184,92 @@ def _visible(db: Session, user: User, employee_id: int | None) -> None:
     ids = visible_employee_ids(db, user)
     if ids is not None and employee_id not in ids:
         raise HTTPException(403, "You do not have access to this employee's leave data")
+
+
+def _contract_policy_dict(employee: Employee) -> dict:
+    return {
+        "id": employee.id,
+        "employee_code": employee.employee_code,
+        "full_name": employee.full_name,
+        "status": employee.status,
+        "staff_category": employee.staff_category or "Employee",
+        "employment_type": employee.employment_type or "Permanent",
+        "contract_end_date": employee.contract_end_date.isoformat() if employee.contract_end_date else None,
+        "contract_leave_days": employee.contract_leave_days,
+        "biometric_exempt": bool(employee.biometric_exempt),
+        "biometric_exempt_note": employee.biometric_exempt_note or "",
+        "department": employee.department.name if employee.department else "",
+        "designation": employee.designation.name if employee.designation else "",
+    }
+
+
+@router.get("/contract-policies")
+def list_contract_policies(
+    db: Session = Depends(get_db),
+    _=Depends(require("leave.quota.manage", "leave.final_approve")),
+):
+    """Contract and consultant leave policies plus biometric exception flags."""
+    rows = (
+        db.query(Employee)
+        .filter(or_(
+            Employee.employment_type == "Contract",
+            Employee.staff_category == "Consultant",
+            Employee.biometric_exempt.is_(True),
+        ))
+        .order_by(Employee.employee_code)
+        .all()
+    )
+    return [_contract_policy_dict(row) for row in rows]
+
+
+@router.put("/contract-policies/{employee_id}")
+def update_contract_policy(
+    employee_id: int,
+    payload: ContractPolicyUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require("leave.quota.manage", "leave.final_approve")),
+):
+    employee = db.get(Employee, employee_id)
+    if not employee:
+        raise HTTPException(404, "Employee not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if "employment_type" in changes:
+        value = str(changes["employment_type"] or "Permanent").strip().title()
+        if value not in ("Permanent", "Contract"):
+            raise HTTPException(400, "Employment type must be Permanent or Contract")
+        employee.employment_type = value
+    if "contract_leave_days" in changes:
+        value = changes["contract_leave_days"]
+        if value is not None:
+            value = int(value)
+            if not (0 <= value <= 365):
+                raise HTTPException(400, "Annual contract leave days must be between 0 and 365")
+        employee.contract_leave_days = value
+    if "contract_end_date" in changes:
+        employee.contract_end_date = changes["contract_end_date"]
+    if "biometric_exempt" in changes:
+        employee.biometric_exempt = bool(changes["biometric_exempt"])
+    if "biometric_exempt_note" in changes:
+        note = str(changes["biometric_exempt_note"] or "").strip()
+        employee.biometric_exempt_note = note[:255] or None
+    db.add(AuditLog(
+        user_id=user.id if user else None,
+        action="employee.contract_policy.updated",
+        entity="employee",
+        entity_id=employee.id,
+        details={
+            "employee_code": employee.employee_code,
+            "employee_name": employee.full_name,
+            "employment_type": employee.employment_type,
+            "contract_leave_days": employee.contract_leave_days,
+            "contract_end_date": employee.contract_end_date.isoformat() if employee.contract_end_date else None,
+            "biometric_exempt": bool(employee.biometric_exempt),
+            "biometric_exempt_note": employee.biometric_exempt_note,
+        },
+    ))
+    db.commit()
+    db.refresh(employee)
+    return _contract_policy_dict(employee)
 
 
 @router.get("/ready-reckoner")
