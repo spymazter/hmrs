@@ -43,6 +43,7 @@ export default function Leaves() {
   const [holidayListsOpen, setHolidayListsOpen] = useState(false)
   const [reckoner, setReckoner] = useState(null)
   const [reckonerBusy, setReckonerBusy] = useState(false)
+  const [reckonerPage, setReckonerPage] = useState(1)
   const [form, setForm] = useState({ employee_id: user?.employee_id || '', leave_type_id: '', from_date: todayStr(), to_date: todayStr(), reason: '', is_full_day: true, restricted_holiday_id: '' })
   const [quotaForm, setQuotaForm] = useState({ employee_id: '', leave_type_id: '', days: '' })
   const [contractPolicies, setContractPolicies] = useState([])
@@ -66,6 +67,8 @@ export default function Leaves() {
   }
 
   useEffect(() => { load() }, [year, user?.id])
+
+  useEffect(() => { setReckonerPage(1) }, [year])
 
   useEffect(() => {
     if (!canViewReckoner) {
@@ -255,6 +258,14 @@ export default function Leaves() {
     const requestTime = new Date(request.created_at || 0).getTime()
     return requestTime > latestTime ? request : latest
   }, null)
+  const RECKONER_PAGE_SIZE = 25
+  const allReckonerRows = reckoner?.summary || []
+  const reckonerTotalPages = Math.max(1, Math.ceil(allReckonerRows.length / RECKONER_PAGE_SIZE))
+  const reckonerSafePage = Math.min(Math.max(1, reckonerPage), reckonerTotalPages)
+  const reckonerRows = allReckonerRows.slice(
+    (reckonerSafePage - 1) * RECKONER_PAGE_SIZE,
+    reckonerSafePage * RECKONER_PAGE_SIZE,
+  )
 
   return (
     <>
@@ -336,10 +347,11 @@ export default function Leaves() {
           </div>}
         >
           {reckonerBusy && !reckoner ? <div className="loader">Building Ready Reckoner…</div> : (
-            <DataTable
-              rows={reckoner?.summary || []}
-              emptyText="No employees found for this year"
-              columns={[
+            <>
+              <DataTable
+                rows={reckonerRows}
+                emptyText="No employees found for this year"
+                columns={[
                 { label: 'Staff ID', render: (r) => <span className="strong">{r.staff_id}</span> },
                 { label: 'Full Name', render: (r) => r.full_name },
                 { label: 'Category', render: (r) => <Badge status={r.category === 'Consultant' ? 'info' : 'active'}>{r.category}</Badge> },
@@ -354,8 +366,19 @@ export default function Leaves() {
                 { label: 'RH Taken', render: (r) => r.rh_taken },
                 { label: 'RH Balance', render: (r) => <span className="strong">{r.rh_balance}</span> },
                 { label: 'Overall Status', render: (r) => <Badge status={r.overall_status === 'Active' ? 'approved' : 'inactive'}>{r.overall_status}</Badge> },
-              ]}
-            />
+                ]}
+              />
+              <div className="toolbar" style={{ justifyContent: 'space-between', marginTop: 12, marginBottom: 0 }}>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Showing {allReckonerRows.length ? ((reckonerSafePage - 1) * RECKONER_PAGE_SIZE) + 1 : 0}–{Math.min(reckonerSafePage * RECKONER_PAGE_SIZE, allReckonerRows.length)} of {allReckonerRows.length} employees
+                </span>
+                <div className="row-actions">
+                  <button className="btn btn-outline btn-sm" disabled={reckonerSafePage <= 1} onClick={() => setReckonerPage((page) => Math.max(1, page - 1))}>Previous</button>
+                  <span className="muted" style={{ fontSize: 12 }}>Page {reckonerSafePage} of {reckonerTotalPages}</span>
+                  <button className="btn btn-outline btn-sm" disabled={reckonerSafePage >= reckonerTotalPages} onClick={() => setReckonerPage((page) => Math.min(reckonerTotalPages, page + 1))}>Next</button>
+                </div>
+              </div>
+            </>
           )}
           <div className="muted" style={{ fontSize: 11.5, marginTop: 12, lineHeight: 1.6 }}>
             Excel export includes <strong>Employee Master</strong>, <strong>Leave Register</strong> and <strong>Leave Summary</strong> sheets.
